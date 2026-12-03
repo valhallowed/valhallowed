@@ -3,7 +3,7 @@
 # names that snapshot in its own sources, so every package an image pins stays
 # installable, and nothing an image installs moves until this base image does. A
 # snapshot's Release files expire; their signatures are still checked.
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN sources=/etc/apt/sources.list.d/debian.sources \
  && sed -i -e '/^URIs: /d' -e 's|^# \(http://snapshot\.debian\.org/archive/.*\)$|URIs: \1|' "$sources" \
  && [ "$(grep -c '^URIs: http://snapshot\.debian\.org/' "$sources")" -eq 2 ] \
