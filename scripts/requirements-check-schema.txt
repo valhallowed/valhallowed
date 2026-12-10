@@ -1,12 +1,12 @@
 # Exact pins for scripts/check-schema.sh, transitive dependencies included.
 # check-jsonschema checks the schema files and their examples; each component's
 # own checks validate with the jsonschema its image ships.
-check-jsonschema==0.39.0
+check-jsonschema==0.40.0
 attrs==26.1.0
-certifi==2026.10.23
-charset-normalizer==3.5.2
+certifi==2026.11.20
+charset-normalizer==3.5.3
 click==8.5.1
-idna==3.20
+idna==3.21
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 referencing==0.37.0
