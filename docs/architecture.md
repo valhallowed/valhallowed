@@ -139,30 +139,37 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
 - **Running as.** The control plane runs as the install folder's owner, whom
   `vhd apply` reads from the folder, so the secrets file can stay readable by
   its owner alone. Every other child runs as VHD's own unprivileged user.
-- **Host check.** At first start and on every reconcile, the control plane
-  compares what the manifest asks for with what the host has. A shortfall is a
-  warning in status, never a silent failure and never a reason to stop a
-  world; it clears once the manifest asks for less or the host has more. A
-  value the control plane cannot read is not checked.
+- **Host check.** The control plane compares what the manifest asks for with
+  what the host has, each time status is asked: the newest generation's limits,
+  so a pending increase warns before `vhd apply` makes it, against the host as
+  it is then. A shortfall is a warning in status, never a silent failure and
+  never a reason to stop a world; it clears once the manifest asks for less or
+  the host has more. What has no reading is not checked.
   - *Memory and CPUs.* The worlds' limits (Resource limits, above), added up,
     against the host's memory and CPUs. The data layer's containers have no
     limits, so they add nothing. The control plane reads the host's from its
     own container, with no Docker socket (G13): `MemTotal` in `/proc/meminfo`
-    and the CPUs its process may run on (`os.process_cpu_count`). Its Compose
-    service sets no memory limit, CPU limit or CPU set, so both are the
-    host's, or Docker Desktop's VM's. A limit set on that service would make
-    them its own.
-  - *Disk.* The free space, read with `statvfs`, of each disk the install
-    writes to: the one holding the worlds' data volumes, which Docker keeps
-    beside the generations volume the control plane mounts, and the one
-    holding the backups folder, which the control plane mounts read-only.
-    Each must keep the 1 GiB that a world's runtime keeps free before it
-    takes a backup (§ Game runtimes, Backups); with less, backups have
-    stopped. Both folders on one disk count once. The check asks no more than
-    that, since it cannot size a save: the saves lie in the worlds' volumes,
-    which the control plane cannot read, and no report carries a size. How
-    many backups a world keeps (`backups.keep` and `keep_daily`) bounds their
-    count, not their size.
+    and the CPUs its process may run on (`os.process_cpu_count`). Neither
+    knows a container's own limits: `/proc/meminfo` reports the host's memory
+    whatever the container is limited to, and `os.process_cpu_count` honours a
+    CPU set but not a CPU quota. Its Compose service sets none of them, so both
+    are the host's, or Docker Desktop's VM's. Memory limits added up beyond the
+    host's memory warn that a world may be killed for memory under load; CPU
+    limits added up beyond the host's CPUs warn that worlds may contend for
+    CPU under load, which slows them without failing one.
+  - *Disk.* The control plane cannot see the worlds' volumes, so each world's
+    runtime measures where it writes and reports it (B1): the free bytes of the
+    disk holding its data volume, which has its save, its server install and
+    the copy a restore stages, and of the disk holding its backups folder.
+    Each world is judged on its own readings, so two worlds on one disk warn
+    twice, and a pool that reports free space per folder needs no guessing. A
+    backups folder with less than 1 GiB free means that world's backups have
+    stopped: a runtime takes no copy that would leave less (§ Game runtimes,
+    Backups). A data volume with less than 1 GiB free means a restore of that
+    world is refused: it stages the backup there and keeps 1 GiB free. The
+    check cannot size a save, so it warns where those have already stopped, not
+    before. A world whose runtime has stopped, or has not reported for three of
+    its intervals, has no reading, so it has no disk warning either.
 
   Ports show where they are published: a port already taken on the host fails
   that `vhd apply`, and Compose names it. An install that has run comes back
