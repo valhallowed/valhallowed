@@ -132,8 +132,9 @@ not end done, or whose newest restore's record cannot be read, until another
 restore is asked for, so no empty world is made in its place.
 
 **Host check** — The control plane's comparison of what the manifest asks for
-(memory and CPU per world, disk) with what the host has. A shortfall is a
-warning in status, never a silent failure. A port already taken shows at
+(the worlds' resource limits added up, and free disk for the worlds and their
+backups) with what the host has. A shortfall is a warning in status, never a
+silent failure, and never stops a world. A port already taken shows at
 `vhd apply`, which is what publishes ports.
 
 **Import** — An operator action that takes a 1.0+ save the server manager put

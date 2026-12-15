@@ -140,13 +140,35 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   `vhd apply` reads from the folder, so the secrets file can stay readable by
   its owner alone. Every other child runs as VHD's own unprivileged user.
 - **Host check.** At first start and on every reconcile, the control plane
-  compares what the manifest asks for with what the host has: memory and CPU
-  per world, disk for worlds and backups. A shortfall is a warning in status,
-  never a silent failure. Ports show where they are published: a port already
-  taken on the host fails that `vhd apply`, and Compose names it. An install
-  that has run comes back as it ran: a world added on that port never starts
-  and the rest keep running, and a world moved to it restarts on its old port.
-  A first `vhd apply` that fails removes the containers it created.
+  compares what the manifest asks for with what the host has. A shortfall is a
+  warning in status, never a silent failure and never a reason to stop a
+  world; it clears on the pass after the manifest asks for less or the host
+  has more.
+  - *Memory and CPUs.* The worlds' limits (Resource limits, above), added up,
+    against the host's memory and CPUs. The data layer's containers have no
+    limits, so they add nothing. The control plane reads the host's from its
+    own container, with no Docker socket (G13): `MemTotal` in `/proc/meminfo`
+    and the CPUs its process may run on (`os.process_cpu_count`). Its Compose
+    service sets no memory limit, CPU limit or CPU set, so both are the
+    host's, or Docker Desktop's VM's. A limit set on that service would make
+    them its own.
+  - *Disk.* The free space, read with `statvfs`, of each disk the install
+    writes to: the one holding the worlds' data volumes, which Docker keeps
+    beside the generations volume the control plane mounts, and the one
+    holding the backups folder, which the control plane mounts read-only.
+    Each must keep the 1 GiB that a world's runtime keeps free before it
+    takes a backup (§ Game runtimes, Backups); with less, backups have
+    stopped. Both folders on one disk count once. The check asks no more than
+    that, since it cannot size a save: the saves lie in the worlds' volumes,
+    which the control plane cannot read, and no report carries a size. How
+    many backups a world keeps (`backups.keep` and `keep_daily`) bounds their
+    count, not their size.
+
+  Ports show where they are published: a port already taken on the host fails
+  that `vhd apply`, and Compose names it. An install that has run comes back
+  as it ran: a world added on that port never starts and the rest keep
+  running, and a world moved to it restarts on its old port. A first
+  `vhd apply` that fails removes the containers it created.
 - **Interfaces.** One control API. The TUI, the admin console and the CLI,
   `vhd`, are its clients, and cover manifest errors, hot reload, status, backups
   and logs; the CLI also imports and exports worlds, through Docker rather than
