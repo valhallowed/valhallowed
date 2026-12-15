@@ -55,6 +55,13 @@ def test_a_world_takes_its_own_limits_and_another_the_defaults(tmp_path: Path) -
     }
 
 
+def test_the_limit_descriptions_state_the_bounds_the_schema_holds() -> None:
+    keys = SCHEMAS.document("schema/manifest.schema.json")["$defs"]["world"]["properties"]
+    low, high = (keys["memory"]["x-bytes"][bound] // 2**30 for bound in ("minimum", "maximum"))
+    assert f"from {low}GiB to {high}GiB" in keys["memory"]["description"]
+    assert f"from {keys['cpus']['minimum']} to {keys['cpus']['maximum']}" in keys["cpus"]["description"]
+
+
 def test_a_world_takes_the_most_and_the_least_the_schema_states(tmp_path: Path) -> None:
     settings = load(install(tmp_path, "valid/manifest-world-limits.toml"), SCHEMAS)
     assert [world.limits for world in settings.worlds] == [

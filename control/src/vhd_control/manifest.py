@@ -152,12 +152,12 @@ def _bytes(world: str, spec: Mapping[str, Any], text: str) -> int:
     if not bounds["minimum"] <= size <= bounds["maximum"]:
         raise InvalidSettings(
             f"{MANIFEST_TOML} at world/{world}/memory: {text!r} is outside "
-            f"{memory(bounds['minimum'])} to {memory(bounds['maximum'])}"
+            f"{_memory_text(bounds['minimum'])} to {_memory_text(bounds['maximum'])}"
         )
     return size
 
 
-def memory(size: int) -> str:
+def _memory_text(size: int) -> str:
     """A memory as the manifest writes it, in the largest unit that divides it."""
     for unit, bytes_ in sorted(_UNIT_B.items(), key=lambda item: -item[1]):
         if size % bytes_ == 0:
