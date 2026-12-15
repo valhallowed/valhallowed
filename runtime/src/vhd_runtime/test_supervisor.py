@@ -1470,7 +1470,7 @@ def test_a_restore_that_waits_for_an_empty_world_keeps_its_backup_while_newer_on
     sup = world.supervisor()
     online = [2]
     world.plugin_running(105, players=lambda: online[0])
-    # What the control plane hands ahead of a change that waits: the same settings, and the restore.
+    # The early document the control plane hands while a change waits: the same settings, and the restore.
     world.time.at(60, lambda: world.generation(2, keep=3, keep_daily=0, every_s=300, restore=name))
     for when, number in ((400, 6), (800, 7), (1200, 8)):
         world.time.at(when, partial(world.game_saves, number))
