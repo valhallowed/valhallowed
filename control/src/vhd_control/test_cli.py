@@ -28,6 +28,29 @@ def test_validate_shows_what_the_manifest_reconciles_to(tmp_path: Path, monkeypa
     ]
 
 
+def test_status_prints_each_shortfall_as_a_warning_before_the_worlds() -> None:
+    status = {
+        "contract": 2,
+        "generation": 3,
+        "shortfalls": [
+            {"kind": "memory", "asked": 12 * 2**30, "has": 11 * 2**30 + 2**29},
+            {"kind": "cpus", "asked": 6, "has": 4},
+            {"kind": "disk", "asked": 2**30, "has": 500 * 2**20, "holds": ["worlds", "backups"]},
+        ],
+        "worlds": {"Ashwake": {"state": "unknown"}},
+        "services": {},
+    }
+    out = io.StringIO()
+    cli.show_status(status, out)
+    assert out.getvalue().splitlines() == [
+        "generation 3",
+        "warning: the worlds' memory limits add up to 12 GiB; the host has 11.5 GiB",
+        "warning: the worlds' CPU limits add up to 6; the host has 4",
+        "warning: the disk holding the worlds and backups has 500 MiB free; the install asks it to keep 1 GiB",
+        "Ashwake: unknown",
+    ]
+
+
 INTAKE_REPORT = {"contract": 1, "generation": 5, "service": "intake", "state": "running", "accepted": 40, "dropped": 2}
 
 
