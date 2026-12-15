@@ -305,7 +305,7 @@
       { f: 'cp', t: 'ui', l: 'pending: run vhd apply', dash: true, d: 'Status names the change and the command that applies it.' },
       { f: 'sm', t: 'cp', l: 'vhd apply', d: 'Run on the host with the server manager’s own access to Docker. It renders the install’s compose file from generation 11.' },
       { f: 'cp', t: 'cp', l: 'write generation 11 + scoped secrets', d: 'Into the new world’s own directory first: Compose cannot mount a directory that is not there.' },
-      { note: 'Compose creates Ashwake; every other container stays untouched', a: 'cp', b: 'gr', d: 'Only containers whose definition changed are recreated. Meadowfold keeps running. The new runtime reads its generation and starts its world.' },
+      { note: 'Compose creates Ashwake; others untouched', a: 'cp', b: 'gr', d: 'Only containers whose definition changed are recreated. Meadowfold keeps running. The new runtime reads its generation and starts its world.' },
       { f: 'gr', t: 'cp', l: 'status: world loaded', dash: true, d: 'World truth for the new world. With no save under its name, the game creates a new world.' },
       { f: 'cp', t: 'ui', l: 'applied: generation 11', dash: true, d: 'The world list shows Ashwake and its object count.' }
     ] },
@@ -313,7 +313,7 @@
       { f: 'sm', t: 'cp', l: 'save secrets file', d: 'Example: a mistyped key, chat_relay.tokn.' },
       { f: 'cp', t: 'cp', l: 'validate: fails', d: 'The key is not on the closed list.' },
       { f: 'cp', t: 'ui', l: 'rejected: line 4, unknown key', dash: true, d: 'The error names the line and the nearest valid key.' },
-      { note: 'children untouched: generation 9 keeps running', a: 'gr', b: 'dl', d: 'Nothing is applied. No child ever sees a half-valid change.' }
+      { note: 'children untouched: generation 9 runs on', a: 'gr', b: 'dl', d: 'Nothing is applied. No child ever sees a half-valid change.' }
     ] },
     restart: { label: 'Restart with players online', cap: 'A change that needs a game-server restart is stored and held until the world is empty, unless the server manager confirms.', steps: [
       { f: 'sm', t: 'cp', l: 'save secrets file', d: 'Example: a new server password for one world.' },
@@ -360,7 +360,7 @@
       { cross: 'cp', l: 'control plane stops', d: 'For any reason: a crash, or an upgrade of the control plane itself.' },
       { f: 'gr', t: 'dl', l: 'telemetry continues', d: 'Children keep running on their last good generation.' },
       { f: 'dl', t: 'gr', l: 'commands continue', d: 'Players notice nothing; the broker and the plugin keep working.' },
-      { note: 'no changes and no status until it returns', a: 'sm', b: 'ui', d: 'The TUI and console cannot connect, and manifest changes wait.' },
+      { note: 'no changes or status until it returns', a: 'sm', b: 'ui', d: 'The TUI and console cannot connect, and manifest changes wait.' },
       { f: 'cp', t: 'cp', l: 'restart, rebuild status', d: 'On return it rebuilds status from the children and resumes.' }
     ] }
   };
