@@ -566,7 +566,10 @@ Follows from G4 and G12.
    operator actions (world import and export, backups, logs), the update policy,
    the host check, exposure profiles, each world's resource limits, the TUI and
    the admin console. Backups and world import lead it, since a world with a
-   history cannot move onto an install without them. Importing a pre-1.0 save
+   history cannot move onto an install without them. Each world's resource
+   limits and the host check follow, so an install with several worlds can
+   trust its bounds; logs, exposure profiles, the TUI and the admin console
+   come after them. Importing a pre-1.0 save
    follows, once the game facts it rests on are settled on a real server: the
    save's files, which save loads when both formats exist, and whether the
    server converts and removes the pre-1.0 one.
