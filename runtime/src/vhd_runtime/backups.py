@@ -449,7 +449,7 @@ def sync(directory: Path) -> None:
 def write_whole(path: Path, text: str, temporary: Path) -> None:
     """Write a record whole to temporary, which sits in path's folder, and sync it; move it into place
     and sync the folder, so a reader never sees half a record and the record holds once this returns.
-    The temporary file is left behind on no failure."""
+    A failure before the move removes the temporary file."""
     try:
         with temporary.open("w") as writer:
             writer.write(text)
