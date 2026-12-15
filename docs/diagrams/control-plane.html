@@ -10,6 +10,8 @@
   svg .msg.dash path { stroke-dasharray: 6 4; }
   svg .msg text { font-family: var(--font-mono); font-size: 11.5px; fill: var(--ink); }
   svg .msg .no { fill: var(--ink-muted); font-size: 10.5px; }
+  /* A label too wide for any gap between lifelines keeps them behind it, not through it. */
+  svg .msg .lbl { paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
   svg .msg.lit path { stroke: var(--hearth-ink); stroke-width: 2.4; }
   svg .msg.lit text { font-weight: 600; }
   svg .notebox { fill: color-mix(in srgb, var(--hearth) 10%, var(--panel)); stroke: var(--hearth-ink); stroke-dasharray: 3 3; }
@@ -373,7 +375,7 @@
   }
 
   // Centres a message's label in the gap between lifelines nearest its middle that holds it, so no
-  // lifeline runs through the text; a label too wide for any gap stays in the middle.
+  // lifeline runs through the text; a label too wide for any gap stays in the middle, over a halo.
   function clearOfLifelines(label, x1, x2) {
     const lifelines = Object.values(X).sort((a, b) => a - b);
     const lo = Math.min(x1, x2);
@@ -397,7 +399,8 @@
       const m = el('g', { class: 'msg' + (s.dash ? ' dash' : ''), 'data-k': 'm' + i });
       g.appendChild(m);
       if (s.note) {
-        const x1 = X[s.a] - 80;
+        // Clear of the step numbers at the left edge.
+        const x1 = Math.max(28, X[s.a] - 80);
         const x2 = X[s.b] + 80;
         m.appendChild(el('rect', { class: 'notebox', x: x1, y: y - 15, width: x2 - x1, height: 24, rx: 4 }));
         m.appendChild(el('text', { x: (x1 + x2) / 2, y: y + 2, 'text-anchor': 'middle' }, s.note));
@@ -408,13 +411,13 @@
       } else if (s.f === s.t) {
         const x = X[s.f];
         m.appendChild(el('path', { d: `M${x} ${y - 8} H${x + 34} V${y + 8} H${x + 2}`, 'marker-end': 'url(#fc-arr)' }));
-        m.appendChild(el('text', { x: x + 42, y: y + 4 }, s.l));
+        m.appendChild(el('text', { class: 'lbl', x: x + 42, y: y + 4 }, s.l));
       } else {
         const x1 = X[s.f];
         const x2 = X[s.t];
         const dir = x2 > x1 ? 1 : -1;
         m.appendChild(el('path', { d: `M${x1} ${y} H${x2 - dir * 2}`, 'marker-end': 'url(#fc-arr)' }));
-        const label = el('text', { x: (x1 + x2) / 2, y: y - 7, 'text-anchor': 'middle' }, s.l);
+        const label = el('text', { class: 'lbl', x: (x1 + x2) / 2, y: y - 7, 'text-anchor': 'middle' }, s.l);
         m.appendChild(label);
         clearOfLifelines(label, x1, x2);
       }
