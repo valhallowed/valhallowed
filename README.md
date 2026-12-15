@@ -56,7 +56,10 @@ first; with `updates.policy = "at-start"` it waits for its next start.
 ## Backups and restore
 
 Each world's runtime backs its save up into the install's backups folder, in a
-folder of its own. `vhd backups <save name>` lists a world's backups, newest first.
+folder of its own: after the game saves, at most hourly; after every clean stop;
+at a start, of a save no backup holds yet; and before an action replaces the
+save. A new world has nothing to back up until the game first saves it.
+`vhd backups <save name>` lists a world's backups, newest first.
 `vhd restore <save name> <backup>` restores one: the world restarts onto it once
 no players are online, or now with `vhd apply --disconnect-players`. The save it
 replaces is kept until the restored one loads, and put back if it loads empty.
