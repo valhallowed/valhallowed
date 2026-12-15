@@ -88,6 +88,24 @@
         }
       }
     },
+    "disk": {
+      "description": "The free bytes of the disks the runtime writes to, as it last measured them: the host check judges them (docs/architecture.md, Host check). Absent until the runtime has measured one, and never reported for a disk it could not measure.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "data_free_b": {
+          "description": "Free bytes on the disk holding the world's data volume: its save, the server install and the copy a restore stages.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "backups_free_b": {
+          "description": "Free bytes on the disk holding the world's backups folder.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "restore": {
       "description": "The newest restore the runtime has acted on, as its generation named it. Absent until it acts on one.",
       "type": "object",
