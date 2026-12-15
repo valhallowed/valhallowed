@@ -140,7 +140,7 @@
           "x-applied-by": "vhd apply"
         },
         "cpus": {
-          "description": "The CPU limit of the world's game runtime: a whole number of CPUs, from 1 to 64. The game server runs a few busy threads, so more than a handful gains nothing; 64 only catches a typo. vhd apply sets it on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's CPUs.",
+          "description": "The CPU limit of the world's game runtime: a whole number of CPUs, from 1 to 64. The upper bound only catches a typo. vhd apply sets it on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's CPUs.",
           "type": "integer",
           "minimum": 1,
           "maximum": 64,
