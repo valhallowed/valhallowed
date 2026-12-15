@@ -48,8 +48,8 @@ def test_status_prints_each_shortfall_as_a_warning_before_the_worlds() -> None:
         "warning: the worlds' memory limits add up to 12 GiB, more than the host's 11.5 GiB; "
         "a world may be killed for memory under load",
         "warning: the worlds' CPU limits add up to 6, more than the host's 4; worlds may contend for CPU under load",
-        "warning: Ashwake's backups folder has 500 MiB free, under the 1 GiB its runtime keeps free to take a backup; "
-        "its backups have stopped",
+        "warning: Ashwake's backups folder has 500 MiB free, under the 1 GiB its runtime keeps free to take a backup, "
+        "so it takes none",
         "warning: Ashwake's data volume has 0 MiB free, under the 1 GiB a restore keeps free; "
         "a restore of it is refused",
         "Ashwake: unknown",

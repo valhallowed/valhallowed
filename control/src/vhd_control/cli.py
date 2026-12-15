@@ -193,7 +193,7 @@ def _shortfall(shortfall: dict[str, Any]) -> str:
     if shortfall["holds"] == "backups":
         return (
             f"warning: {world}'s backups folder has {_size(has)} free, under the {_size(asked)} its runtime keeps "
-            "free to take a backup; its backups have stopped"
+            "free to take a backup, so it takes none"
         )
     return (
         f"warning: {world}'s data volume has {_size(has)} free, under the {_size(asked)} a restore keeps free; "
