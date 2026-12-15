@@ -131,7 +131,7 @@
           "x-applied-by": "vhd apply"
         },
         "memory": {
-          "description": "The memory limit of the world's game runtime: a whole number of MiB or GiB, such as 6GiB, from 3GiB to 1024GiB. An idle game server was seen using up to 2.8GiB, so a lower limit leaves no room for players, and a higher one than any host has is a typo. A game server over its limit is killed. vhd apply sets it on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's memory.",
+          "description": "The memory limit of the world's game runtime: a whole number of MiB or GiB, such as 6GiB, from 3GiB to 1024GiB. It also bounds swap, so a game server over it is killed, not swapped. An idle game server was seen using up to 2.8GiB, so a lower limit leaves no room for players, and a higher one than any host has is a typo. A game server over its limit is killed. vhd apply sets it on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's memory.",
           "type": "string",
           "pattern": "^[1-9][0-9]{0,6}(MiB|GiB)$",
           "default": "6GiB",

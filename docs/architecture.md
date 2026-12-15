@@ -99,7 +99,9 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   with its unit (`6GiB`) and a whole number of CPUs, each held to the bounds the
   schema states. They are limits on the world's container, so a change costs a
   game-server restart and waits as a pending change until `vhd apply` (G13), as
-  a port change does. The data layer's containers have no limits.
+  a port change does. The memory limit also bounds swap (`memswap_limit` equals
+  it), so a world over it is killed, not swapped. The data layer's containers
+  have no limits.
 - **Change cost.** Every setting is classed as live, service restart or
   game-server restart. A change that needs a game-server restart waits as
   pending while players are online, unless the server manager applies it now
