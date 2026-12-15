@@ -7,12 +7,12 @@
 
 # Each version is named once here; its checksums change with it, and
 # scripts/check-upstream.sh reports a newer release.
-ARG DOCKER_VERSION=29.10.0
-ARG COMPOSE_VERSION=5.8.0
+ARG DOCKER_VERSION=29.10.2
+ARG COMPOSE_VERSION=5.8.1
 
 FROM vhd-debian AS docker
 ARG DOCKER_VERSION
-ADD --checksum=sha256:7c1ebadc65c716cdc6d35fc78759ed0e4317debf43c21dd12f066f2006999def \
+ADD --checksum=sha256:6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9 \
     https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VERSION}.tgz /tmp/docker.tgz
 RUN tar -xzf /tmp/docker.tgz -C /tmp docker/docker
 
@@ -28,7 +28,7 @@ RUN apt-get update \
  && useradd --system --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin vhd \
  && mkdir -p /opt/vhd/licenses
 COPY --from=docker /tmp/docker/docker /usr/local/bin/docker
-ADD --checksum=sha256:b8840f5008c447f41fce0a57ae3adeab42c89b1eb6e6012524bcabbfb4ffbaf6 --chmod=0755 \
+ADD --checksum=sha256:cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359 --chmod=0755 \
     https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-x86_64 \
     /usr/local/libexec/docker/cli-plugins/docker-compose
 # The licenses. The RUN above makes their directory: ADD would give one it

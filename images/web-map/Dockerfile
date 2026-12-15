@@ -6,7 +6,7 @@
 
 # Named once here; its checksums change with it, and scripts/check-upstream.sh
 # reports a newer LTS release.
-ARG NODE_VERSION=26.13.1
+ARG NODE_VERSION=26.15.0
 
 # Node links libatomic, which the base leaves out.
 FROM vhd-debian AS node
@@ -14,7 +14,7 @@ ARG NODE_VERSION
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libatomic1=14.2.0-19 \
  && rm -rf /var/lib/apt/lists/*
-ADD --checksum=sha256:518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778 \
+ADD --checksum=sha256:a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0 \
     https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz /tmp/node.tar.gz
 RUN mkdir /node && tar -xzf /tmp/node.tar.gz -C /node --strip-components=1 && rm /tmp/node.tar.gz
 
