@@ -18,10 +18,11 @@ any restart, so it is also how a waiting change is applied now.
 A restore the server manager asks for (POST /restore) stays in the state until the world's runtime
 reports how it ended; dropping it then restarts nothing. It rides the world's generation, but a change
 to that world that waits for an empty world or for vhd apply does not hold it back: the world is
-handed at once what its runtime runs with the newest backups, updates and restore (Child.ahead),
-under the generation's number, and the waiting change takes the next number, with every document
-the same, which the other children adopt in place. The full documents follow under it once they may
-be handed, so the restore keeps its backup from pruning however long the change waits.
+handed at once an early document (Child.early), the last it was handed with the newest backups,
+updates and restore, under the generation's number, and the generation takes the next number with
+every document the same, which the other children adopt in place. The world's full documents follow
+under it once they may be handed, so the restore keeps its backup from pruning however long the
+change waits.
 """
 
 import logging
@@ -91,10 +92,9 @@ class Daemon:
 
     def request_restore(self, world: str, backup: str) -> Restore:
         """An operator action, validated here (G6): restore one of the world's backups, one its
-        runtime has reported, kept in the state for the next pass to hand in the world's generation,
-        unless another change to that world waits. The same request again, while that restore is
-        under way, gets the same id; one for another backup replaces it. Raises ActionRefused,
-        having changed nothing."""
+        runtime has reported, kept in the state for the next pass to hand in the world's generation.
+        The same request again, while that restore is under way, gets the same id; one for another
+        backup replaces it. Raises ActionRefused, having changed nothing."""
         try:
             with self.store.locked(ACTION_LOCK_WAIT_S):
                 state = self.store.load()
@@ -151,12 +151,8 @@ class Daemon:
             changed = changed or generation is not state.generation
             folder = generation.backups
             waiting = {cid: self._waits_for(state, cid, c, folder) for cid, c in generation.children.items()}
-            # A change that waits must not hold a restore back, so the world's runtime is handed
-            # what it runs with the restore, under this number, and the change takes the next.
-            ahead = [cid for cid, waits in waiting.items() if waits and self._hand_ahead(state, cid, generation)]
-            if ahead:
-                generation = generation.renumbered()
-                changed = True
+            generation, early = self._hand_early(state, generation, waiting)
+            changed = changed or early
             pending: dict[str, tuple[int, str]] = {}
             for cid, child in generation.children.items():
                 waits = waiting[cid]
@@ -180,18 +176,26 @@ class Daemon:
         self._pending = pending
         self._pending_services = pending_services
 
-    def _hand_ahead(self, state: State, child_id: str, generation: Generation) -> bool:
-        """Hand a world whose change waits what its runtime runs, with the newest backups, updates
-        and restore, under the generation's number, once it differs from what the world holds.
-        Returns whether it did. The runtime adopts it in place, or gates its restore itself."""
-        handed = state.handed.get(child_id)
-        if handed is None or handed.number >= generation.number:
-            return False
-        ahead = handed.child.ahead(generation.children[child_id])
-        if ahead == handed.child:
-            return False
-        self.store.hand(state, child_id, ahead, generation.number)
-        return True
+    def _hand_early(
+        self, state: State, generation: Generation, waiting: dict[str, str | None]
+    ) -> tuple[Generation, bool]:
+        """A change that waits must not hold a restore back: hand each world whose change waits an
+        early document, once it differs from what the world holds, under the generation's number.
+        The runtime adopts it in place, or gates its restore itself. A world whose full documents
+        then differ from what it holds needs the next number, so the generation takes it, as it
+        is, and the others adopt it in place. Returns the generation, and whether any was handed."""
+        handed_any = renumber = False
+        for cid, waits in waiting.items():
+            held = state.handed.get(cid)
+            if waits is None or held is None or held.number >= generation.number:
+                continue
+            early = held.child.early(generation.children[cid])
+            if early == held.child:
+                continue
+            self.store.hand(state, cid, early, generation.number)
+            handed_any = True
+            renumber = renumber or early != generation.children[cid]
+        return (generation.renumbered() if renumber else generation), handed_any
 
     def _serve(self, state: State, generation: Generation) -> tuple[dict[str, int], bool]:
         """Hand each service the generation, unless vhd apply has not created its container yet, or

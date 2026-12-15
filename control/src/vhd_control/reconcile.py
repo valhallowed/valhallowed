@@ -35,7 +35,7 @@ LIVE = ("backups", "updates")
 # What the runtime alone decides the cost of: a restore restarts the game once, for an id it has not
 # done, and the runtime makes it wait for an empty world; a done one restarts nothing, and one dropped
 # before world truth judges it swaps back at a restart the runtime gates like any other. So the
-# control plane hands it at once, even while another change to its world waits (Child.ahead), and its
+# control plane hands it at once, even while another change to its world waits (Child.early), and its
 # runtime keeps the backup it names from pruning.
 RUNTIME_GATED = ("restore",)
 
@@ -72,9 +72,9 @@ class Child:
             generation["disconnect_players"] = True
         return generation, {**self.secrets, "generation": number}
 
-    def ahead(self, newer: "Child") -> "Child":
-        """What to hand while newer waits for a restart: these documents, which the runtime runs,
-        with newer's backups, updates and restore, which it takes in place or gates itself."""
+    def early(self, newer: "Child") -> "Child":
+        """The early document for a world whose newer documents wait: these, the last handed, with
+        newer's backups, updates and restore, which the runtime takes in place or gates itself."""
         taken = (*LIVE, *RUNTIME_GATED)
         generation = {key: value for key, value in self.generation.items() if key not in taken}
         generation.update({key: value for key, value in newer.generation.items() if key in taken})
@@ -127,7 +127,7 @@ class Generation:
 
     def renumbered(self) -> "Generation":
         """The next number for the same documents, which a runtime holding them adopts in place: how
-        a world's waiting change takes a number above the one its restore was handed under."""
+        a world's waiting change takes a number above the one its early document was handed under."""
         return replace(self, number=self.number + 1)
 
 

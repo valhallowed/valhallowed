@@ -10,12 +10,14 @@ import pytest
 
 from vhd_control import client, layout
 from vhd_control.apply import MAKE_BACKUP_FOLDERS, WAIT_TIMEOUT_S, Apply, Refused
+from vhd_control.daemon import Daemon
 from vhd_control.docker import DockerError
 from vhd_control.manifest import load
 from vhd_control.reconcile import Restore, reconcile
 from vhd_control.render import STOP_GRACE
+from vhd_control.status import StatusBook
 from vhd_control.store import Store
-from vhd_control.test_daemon import ASHWAKE, MEADOWFOLD, PASSWORD, SCHEMAS, TWO_WORLDS
+from vhd_control.test_daemon import ASHWAKE, BACKUP, MEADOWFOLD, PASSWORD, SCHEMAS, TWO_WORLDS
 
 IMAGES = {
     "control-plane": "ghcr.io/valhallowed/control-plane:0.1.0@sha256:" + "a" * 64,
@@ -866,21 +868,64 @@ def test_a_world_whose_runtime_reports_the_restore_is_not_restarted(setup: Setup
     assert Store(setup.volume).load().override is None
 
 
-def test_apply_hands_the_full_documents_under_a_number_above_the_restore_handed_ahead(setup: Setup) -> None:
+def early_document(setup: Setup, players: int | None = None) -> tuple[Daemon, str]:
+    """The state the control plane leaves when a restore is asked for while a new password waits for an
+    empty world: the world holds an early document, and the generation has moved on. Returns its
+    daemon and the restore's id."""
     setup.apply()
-    # A password waits for an empty world, and a restore asked for meanwhile was handed ahead of it.
     (setup.install / "secrets.toml").write_text(PASSWORD)
-    hold_restore(setup)
-    store = Store(setup.volume)
-    with store.locked():
-        state = store.load()
-        generation = reconcile(load(setup.install, SCHEMAS), state.generation, restores=state.restores)
-        child = generation.children[MEADOWFOLD]
-        store.hand(state, MEADOWFOLD, state.handed[MEADOWFOLD].child.ahead(child), generation.number)
-        state.generation = generation.renumbered()
-        store.save(state)
-    assert setup.handed(MEADOWFOLD) == (generation.number, None)
+    book = StatusBook()
+    book.record(
+        {
+            "contract": 1,
+            "generation": 1,
+            "world": "Meadowfold",
+            "state": "running",
+            "players": 2 if players is None else players,
+            "backups": {"names": [BACKUP]},
+        }
+    )
+    daemon = Daemon(setup.install, Store(setup.volume), SCHEMAS, book)
+    daemon.step()
+    kept = daemon.request_restore("Meadowfold", BACKUP)
+    daemon.step()
+    assert setup.handed(MEADOWFOLD) == (3, None)
+    return daemon, kept.id
+
+
+def test_apply_hands_the_full_documents_under_a_number_above_the_early_document(setup: Setup) -> None:
+    _, restore_id = early_document(setup)
+    state = Store(setup.volume).load()
+    assert state.generation is not None and state.generation.number == 4
 
     setup.apply()
-    assert setup.handed(MEADOWFOLD) == (generation.number + 1, "hearth-and-horn")
-    assert setup.document(MEADOWFOLD)["restore"] == RESTORE_HANDED
+    assert setup.handed(MEADOWFOLD) == (4, "hearth-and-horn")
+    assert setup.document(MEADOWFOLD)["restore"]["id"] == restore_id
+
+
+def test_apply_with_disconnect_players_hands_the_full_documents_after_an_early_document(setup: Setup) -> None:
+    early_document(setup)
+    setup.docker.running = [MEADOWFOLD, ASHWAKE]
+    setup.players("Meadowfold", 2)
+    with pytest.raises(Refused, match=r"restarts Meadowfold \(2 player\(s\)\)"):
+        setup.apply()
+    assert setup.handed(MEADOWFOLD) == (3, None)
+
+    setup.apply(disconnect_players=True)
+    assert setup.handed(MEADOWFOLD) == (4, "hearth-and-horn")
+    assert setup.document(MEADOWFOLD)["disconnect_players"] is True
+    assert setup.document(MEADOWFOLD)["restore"] is not None
+
+
+def test_apply_keeps_an_early_document_that_is_already_the_full_one(setup: Setup) -> None:
+    setup.apply()
+    # A new backups folder waits for vhd apply, and the keep count with it, which a runtime adopts in place.
+    (setup.install / "manifest.toml").write_text(TWO_WORLDS + '\n[backups]\npath = "/srv/backups"\nkeep = 48\n')
+    Daemon(setup.install, Store(setup.volume), SCHEMAS, StatusBook()).step()
+    assert setup.handed(MEADOWFOLD) == (2, None)
+    assert setup.document(MEADOWFOLD)["backups"]["keep"] == 48
+
+    setup.apply()
+    assert setup.handed(MEADOWFOLD) == (2, None)
+    state = Store(setup.volume).load()
+    assert state.generation is not None and state.generation.number == 2
