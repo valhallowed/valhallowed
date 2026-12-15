@@ -279,7 +279,7 @@
       ['Crosses', 'an import’s backup, into the world’s backups folder; an import’s or an export’s result, to vhd'],
       ['Run', 'vhd runs the game runtime’s image once, as a one-off container: no network, no capability, a read-only root, bounded memory and processes; vhd stops it after 30 minutes'],
       ['Contract', 'contracts/game-runtime.import-export.schema.json, one JSON line, the last the container prints; the backup’s record, contracts/game-runtime.backup.schema.json'],
-      ['Validated by', 'vhd, the result; the world’s runtime, the backup against its record, before a restore or an export uses it'],
+      ['Validated by', 'vhd, the result; the world’s runtime, the backup against its record before a restore; the one-off container, the same before an export'],
       ['On failure', 'output that breaks the contract, or none, counts as refused; an import cut short after it named its backup may have kept it, and the world’s backups then list it'],
     ], 'Where a save enters VHD for an import, and leaves it for an export.'),
     sm: N('People', 'Server manager', 'Operates an install through the control plane: writes the manifest, supplies secrets, takes operator actions.'),
