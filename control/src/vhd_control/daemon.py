@@ -146,9 +146,17 @@ class Daemon:
                 del state.restores[cid]
                 changed = True
             changed = changed or generation is not state.generation
+            folder = generation.backups
+            waiting = {cid: self._waits_for(state, cid, c, folder) for cid, c in generation.children.items()}
+            # A change that waits must not hold a restore back, so the world's runtime is handed
+            # what it runs with the restore, under this number, and the change takes the next.
+            ahead = [cid for cid, waits in waiting.items() if waits and self._hand_ahead(state, cid, generation)]
+            if ahead:
+                generation = generation.renumbered()
+                changed = True
             pending: dict[str, tuple[int, str]] = {}
             for cid, child in generation.children.items():
-                waits = self._waits_for(state, cid, child, generation.backups)
+                waits = waiting[cid]
                 if waits is not None:
                     pending[cid] = (generation.number, waits)
                 elif state.handed[cid].number != generation.number:
@@ -168,6 +176,19 @@ class Daemon:
                 _log.info("generation %d for the %s service waits for %s", number, name, WAITS_FOR_APPLY)
         self._pending = pending
         self._pending_services = pending_services
+
+    def _hand_ahead(self, state: State, child_id: str, generation: Generation) -> bool:
+        """Hand a world whose change waits what its runtime runs, with the newest backups, updates
+        and restore, under the generation's number, once it differs from what the world holds.
+        Returns whether it did. The runtime adopts it in place, or gates its restore itself."""
+        handed = state.handed.get(child_id)
+        if handed is None or handed.number >= generation.number:
+            return False
+        ahead = handed.child.ahead(generation.children[child_id])
+        if ahead == handed.child:
+            return False
+        self.store.hand(state, child_id, ahead, generation.number)
+        return True
 
     def _serve(self, state: State, generation: Generation) -> tuple[dict[str, int], bool]:
         """Hand each service the generation, unless vhd apply has not created its container yet, or

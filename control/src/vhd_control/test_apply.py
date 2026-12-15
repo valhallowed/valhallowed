@@ -864,3 +864,23 @@ def test_a_world_whose_runtime_reports_the_restore_is_not_restarted(setup: Setup
     assert setup.document(MEADOWFOLD)["restore"] == RESTORE_HANDED
     assert "disconnect_players" not in setup.document(MEADOWFOLD)
     assert Store(setup.volume).load().override is None
+
+
+def test_apply_hands_the_full_documents_under_a_number_above_the_restore_handed_ahead(setup: Setup) -> None:
+    setup.apply()
+    # A password waits for an empty world, and a restore asked for meanwhile was handed ahead of it.
+    (setup.install / "secrets.toml").write_text(PASSWORD)
+    hold_restore(setup)
+    store = Store(setup.volume)
+    with store.locked():
+        state = store.load()
+        generation = reconcile(load(setup.install, SCHEMAS), state.generation, restores=state.restores)
+        child = generation.children[MEADOWFOLD]
+        store.hand(state, MEADOWFOLD, state.handed[MEADOWFOLD].child.ahead(child), generation.number)
+        state.generation = generation.renumbered()
+        store.save(state)
+    assert setup.handed(MEADOWFOLD) == (generation.number, None)
+
+    setup.apply()
+    assert setup.handed(MEADOWFOLD) == (generation.number + 1, "hearth-and-horn")
+    assert setup.document(MEADOWFOLD)["restore"] == RESTORE_HANDED
