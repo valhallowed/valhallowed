@@ -86,22 +86,24 @@
     </div>
     <figure>
       <div class="frame">
-        <svg id="seq" viewBox="0 0 1200 520" role="img" aria-label="Sequence of messages between the server manager, the TUI or admin console, the control plane, the game runtime, the data layer and Steam for the selected scenario.">
+        <svg id="seq" viewBox="0 0 1200 520" role="img" aria-label="Sequence of messages between the server manager, the TUI, console or CLI, a one-off container, the control plane, the game runtime, the data layer and Steam for the selected scenario.">
           <defs>
             <marker id="fc-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0 0 L10 5 L0 10 z"/></marker>
           </defs>
-          <line class="life" x1="90" y1="64" x2="90" y2="506"/>
-          <line class="life" x1="290" y1="64" x2="290" y2="506"/>
-          <line class="life" x1="500" y1="64" x2="500" y2="506"/>
-          <line class="life" x1="720" y1="64" x2="720" y2="506"/>
-          <line class="life" x1="930" y1="64" x2="930" y2="506"/>
-          <line class="life" x1="1110" y1="64" x2="1110" y2="506"/>
-          <g class="n z-people" data-k="h-sm"><rect x="10" y="20" width="160" height="44" rx="6"/><text class="t" x="90" y="47" text-anchor="middle">Server manager</text></g>
-          <g class="n z-control" data-k="h-ui"><rect x="210" y="20" width="160" height="44" rx="6"/><text class="t" x="290" y="47" text-anchor="middle">TUI · admin console</text></g>
-          <g class="n z-control" data-k="h-cp"><rect x="420" y="20" width="160" height="44" rx="6"/><text class="t" x="500" y="47" text-anchor="middle">Control plane</text></g>
-          <g class="n z-runtime" data-k="h-gr"><rect x="640" y="20" width="160" height="44" rx="6"/><text class="t" x="720" y="47" text-anchor="middle">Game runtime</text></g>
-          <g class="n z-data" data-k="h-dl"><rect x="850" y="20" width="160" height="44" rx="6"/><text class="t" x="930" y="47" text-anchor="middle">Data layer</text></g>
-          <g class="n z-external" data-k="h-steam"><rect x="1040" y="20" width="140" height="44" rx="6"/><text class="t" x="1110" y="47" text-anchor="middle">Steam</text></g>
+          <line class="life" x1="80" y1="64" x2="80" y2="506"/>
+          <line class="life" x1="240" y1="64" x2="240" y2="506"/>
+          <line class="life" x1="400" y1="64" x2="400" y2="506"/>
+          <line class="life" x1="565" y1="64" x2="565" y2="506"/>
+          <line class="life" x1="770" y1="64" x2="770" y2="506"/>
+          <line class="life" x1="945" y1="64" x2="945" y2="506"/>
+          <line class="life" x1="1115" y1="64" x2="1115" y2="506"/>
+          <g class="n z-people" data-k="h-sm"><rect x="6" y="20" width="148" height="44" rx="6"/><text class="t" x="80" y="47" text-anchor="middle">Server manager</text></g>
+          <g class="n z-control" data-k="h-ui"><rect x="166" y="20" width="148" height="44" rx="6"/><text class="t" x="240" y="47" text-anchor="middle">TUI · console · CLI</text></g>
+          <g class="n z-runtime" data-k="h-one"><rect x="326" y="20" width="148" height="44" rx="6"/><text class="t" x="400" y="47" text-anchor="middle">One-off container</text></g>
+          <g class="n z-control" data-k="h-cp"><rect x="491" y="20" width="148" height="44" rx="6"/><text class="t" x="565" y="47" text-anchor="middle">Control plane</text></g>
+          <g class="n z-runtime" data-k="h-gr"><rect x="696" y="20" width="148" height="44" rx="6"/><text class="t" x="770" y="47" text-anchor="middle">Game runtime</text></g>
+          <g class="n z-data" data-k="h-dl"><rect x="871" y="20" width="148" height="44" rx="6"/><text class="t" x="945" y="47" text-anchor="middle">Data layer</text></g>
+          <g class="n z-external" data-k="h-steam"><rect x="1045" y="20" width="140" height="44" rx="6"/><text class="t" x="1115" y="47" text-anchor="middle">Steam</text></g>
           <g id="msgs"></g>
         </svg>
       </div>
@@ -271,7 +273,7 @@
 
 <script src="vhd.js"></script>
 <script>
-  const X = { sm: 90, ui: 290, cp: 500, gr: 720, dl: 930, steam: 1110 };
+  const X = { sm: 80, ui: 240, one: 400, cp: 565, gr: 770, dl: 945, steam: 1115 };
   const ROW0 = 100;
   const ROW = 42;
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -331,14 +333,15 @@
       { f: 'gr', t: 'cp', l: 'status: newest backup 12 minutes old', dash: true, d: 'Each world names its backups in its status, so the control plane mounts no world’s backups.' },
       { f: 'cp', t: 'ui', l: 'backups', dash: true, d: 'The world list shows each world’s newest backup and its age. A failed backup says why.' }
     ] },
-    import: { label: 'World import', cap: 'An import is kept as a backup of its world and restored like any other. The save it replaces is backed up first, and put back if the import fails to load.', steps: [
-      { f: 'sm', t: 'ui', l: 'vhd import Meadowfold <save>', d: 'The server manager puts a save in the install folder and names it through the CLI. A world that has never started loads it at its first start.' },
-      { f: 'ui', t: 'cp', l: 'operator action: import', d: 'Operator actions pass the same validation as the manifest.' },
-      { f: 'cp', t: 'cp', l: 'validate save: format, name, size, complete', d: 'Both save formats are recognised: the pre-1.0 single file and the 1.0+ chunked directory. A link, an oversized file or an incomplete save is refused, and the world is left as it was.' },
-      { f: 'cp', t: 'cp', l: 'keep it as a backup of Meadowfold', d: 'From here an import restores like any backup.' },
-      { f: 'gr', t: 'cp', l: 'status: 0 players', dash: true, d: 'Replacing a world waits for it to be empty, like a game-server restart, unless the server manager confirms.' },
-      { f: 'cp', t: 'gr', l: 'restore: the imported save', d: 'Carried in the world’s generation.' },
-      { f: 'gr', t: 'gr', l: 'hold, back up, validate, replace', d: 'The runtime stops the game with a save, which the stop backs up. At its next start, before the game launches, it keeps that save aside, checks the imported save again as the receiving side, and swaps it in.' },
+    import: { label: 'World import', cap: 'vhd checks the save in a one-off container of the game runtime’s image, which keeps it as a backup of its world; vhd then asks for its restore. The save it replaces is backed up first, and put back if the import fails to load.', steps: [
+      { f: 'sm', t: 'ui', l: 'vhd import', d: 'The server manager puts a 1.0+ save folder in a folder of the install folder and names that folder through the CLI: vhd import Meadowfold <folder>. An import does not go through the control API. A world that has never started loads it at its first start.' },
+      { f: 'ui', t: 'one', l: 'import action', d: 'vhd refuses a path that leaves the install folder, holds a link or is in the backups folder, and a save the image’s user cannot read. Then it runs the game runtime’s image once, with no network, no capability and a read-only root, the save read-only and only the world’s backups folder writable. It stops the container after 30 minutes.' },
+      { f: 'one', t: 'one', l: 'validate: one 1.0+ save, 4 GiB at most', d: 'Exactly one complete save, regular files only. A pre-1.0 save, a link, an incomplete or a second save, or a larger one is refused, and nothing is kept.' },
+      { f: 'one', t: 'one', l: 'keep it as a backup of Meadowfold', d: 'Copied into the world’s backups folder and named as a backup only once whole. From here an import restores like any backup.' },
+      { f: 'one', t: 'ui', l: 'result: done', dash: true, d: 'The last line of its output, which vhd checks against its contract (B13). Output that breaks it, or none, counts as refused, though an import cut short after it named its backup may have kept it.' },
+      { f: 'ui', t: 'cp', l: 'restore of that backup', d: 'vhd writes the same restore the control API’s restore writes into the control plane’s state, without waiting for the world’s runtime to report the backup.' },
+      { f: 'cp', t: 'gr', l: 'restore: the imported save', d: 'The running control plane carries it in the world’s generation at its next pass. A world with no container yet gets it in its first generation.' },
+      { f: 'gr', t: 'gr', l: 'wait, hold, back up, validate, replace', d: 'The runtime waits for an empty world, unless vhd apply --disconnect-players confirms it. It stops the game with a save, which the stop backs up. At its next start, before the game launches, it keeps that save aside, checks the imported save again as the receiving side, and swaps it in.' },
       { f: 'gr', t: 'cp', l: 'status: world loaded', dash: true, d: 'World truth judges the load against the backup’s object count. If it loads empty, the runtime puts back the save it set aside, and status says why.' },
       { f: 'cp', t: 'ui', l: 'imported', dash: true, d: 'The world list shows the world and its object count.' }
     ] },
