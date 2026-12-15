@@ -677,13 +677,8 @@ class Supervisor:
             return
         record = self.paths.last_objects
         record.parent.mkdir(parents=True, exist_ok=True)
-        temporary = record.with_suffix(".tmp")
-        # Synced: a swap back relies on the count it puts back.
-        with temporary.open("w") as writer:
-            writer.write(json.dumps({"world": world, "objects": objects}))
-            writer.flush()
-            os.fsync(writer.fileno())
-        temporary.replace(record)
+        # Synced, folder included: a swap back relies on the count it puts back.
+        backups.write_whole(record, json.dumps({"world": world, "objects": objects}), record.with_suffix(".tmp"))
         self._remembered = objects
 
     def _shut_down(

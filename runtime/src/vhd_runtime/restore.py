@@ -17,7 +17,6 @@ beside the saves, so each swap is a rename. A record may carry keys a later runt
 """
 
 import json
-import os
 import re
 import shutil
 from dataclasses import asdict, dataclass
@@ -308,13 +307,6 @@ def _read(path: Path) -> dict[str, object] | None:
 
 
 def _write(path: Path, record: dict[str, object]) -> None:
-    """Write whole and synced, then move into place and sync the move, so a reader never sees half
-    a record, and the record holds before the step it guards is taken."""
+    """Write whole and synced, so the record holds before the step it guards is taken."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    with temporary.open("w") as writer:
-        writer.write(json.dumps(record))
-        writer.flush()
-        os.fsync(writer.fileno())
-    temporary.replace(path)
-    backups.sync(path.parent)
+    backups.write_whole(path, json.dumps(record), path.with_suffix(".tmp"))

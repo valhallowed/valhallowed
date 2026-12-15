@@ -605,6 +605,39 @@ def test_a_file_system_that_cannot_sync_a_directory_still_takes_backups(
     assert backup is not None and backups.names(store, NOW) == [backup.name]
 
 
+def test_write_whole_replaces_the_record_whole_and_syncs_the_file_then_its_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, temporary = tmp_path / "record.json", tmp_path / "record.tmp"
+    path.write_text("old")
+    synced: list[str] = []
+    fsync = os.fsync
+
+    def watch(descriptor: int) -> None:
+        synced.append("folder" if stat.S_ISDIR(os.fstat(descriptor).st_mode) else "file")
+        fsync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", watch)
+    backups.write_whole(path, "new", temporary)
+    assert path.read_text() == "new" and not temporary.exists()
+    assert synced == ["file", "folder"]
+
+
+def test_write_whole_leaves_no_temporary_file_when_it_fails_and_keeps_the_old_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, temporary = tmp_path / "record.json", tmp_path / "record.tmp"
+    path.write_text("old")
+
+    def full(descriptor: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(OSError):
+        backups.write_whole(path, "new", temporary)
+    assert path.read_text() == "old" and not temporary.exists()
+
+
 def test_a_backup_named_well_after_now_is_left_alone_and_named_in_the_failure(tmp_path: Path) -> None:
     place = Place(tmp_path / "world", tmp_path / "backups", "Meadowfold", RECORD)
     place.backups.mkdir()
