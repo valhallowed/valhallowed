@@ -596,11 +596,10 @@ class Supervisor:
         self._record_again = False
         try:
             record.parent.mkdir(parents=True, exist_ok=True)
-            temporary.write_text(json.dumps({"build": wanted, "attempts": attempts, "at": now.strftime(RECORD_TIME)}))
-            temporary.replace(record)
+            backups.write_whole(
+                record, json.dumps({"build": wanted, "attempts": attempts, "at": now.strftime(RECORD_TIME)}), temporary
+            )
         except OSError as error:
-            with contextlib.suppress(OSError):
-                temporary.unlink(missing_ok=True)
             self._unrecorded = (
                 "cannot record a restart to update in the data volume, so the world restarts to update only once one "
                 f"can be, tried again after each check: {error.strerror or error}"
