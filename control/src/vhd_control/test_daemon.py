@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from vhd_control.daemon import WAITS_FOR_APPLY, WAITS_FOR_EMPTY, ActionRefused, Daemon
-from vhd_control.hostcheck import Disk, Reading
+from vhd_control.hostcheck import Reading
 from vhd_control.manifest import Limits, load
 from vhd_control.naming import child_id
 from vhd_control.reconcile import reconcile
@@ -39,10 +39,11 @@ class Install:
         self.folder.mkdir()
         self.volume.mkdir()
         self.store = Store(self.volume)
-        self.book = StatusBook()
+        self.clock = 0.0
+        self.book = StatusBook(lambda: self.clock)
         self.edits = 0
         # A host with room for everything, until a test says it has less.
-        self.host = Reading(memory_b=2**50, cpus=1024, disks=(Disk(2**50, ("worlds", "backups")),))
+        self.host = Reading(memory_b=2**50, cpus=1024)
         self.write(TWO_WORLDS)
         self.apply()
         self.daemon = Daemon(self.folder, self.store, SCHEMAS, self.book, lambda: self.host)
@@ -81,6 +82,10 @@ class Install:
         assert status is not None
         pending: dict[str, object] | None = status["worlds"][world].get("pending")
         return pending
+
+    def disk(self, world: str, **free_b: int) -> None:
+        """The world's runtime reports the free bytes of its disks."""
+        self.book.record({"contract": 1, "generation": 1, "world": world, "state": "running", "disk": dict(free_b)})
 
     def players(self, world: str, players: int) -> None:
         self.book.record({"contract": 1, "generation": 1, "world": world, "state": "running", "players": players})
@@ -204,9 +209,7 @@ def test_a_host_with_room_for_the_limits_has_no_shortfall(install: Install) -> N
 
 
 def test_the_limits_added_up_beyond_the_host_are_named_and_stop_no_world(install: Install) -> None:
-    install.host = Reading(
-        memory_b=2 * DEFAULT_LIMITS.memory_b - 1, cpus=2 * DEFAULT_LIMITS.cpus - 1, disks=install.host.disks
-    )
+    install.host = Reading(memory_b=2 * DEFAULT_LIMITS.memory_b - 1, cpus=2 * DEFAULT_LIMITS.cpus - 1)
     install.players("Meadowfold", 0)
     install.daemon.step()
     assert shortfalls(install) == [
@@ -217,15 +220,21 @@ def test_the_limits_added_up_beyond_the_host_are_named_and_stop_no_world(install
     assert install.handed(MEADOWFOLD) == (1, None)
 
 
-def test_a_disk_short_of_what_backups_keep_free_is_named(install: Install) -> None:
-    install.host = Reading(
-        install.host.memory_b, install.host.cpus, (Disk(100, ("worlds",)), Disk(2**50, ("backups",)))
+def test_a_limit_that_waits_for_vhd_apply_already_counts(install: Install) -> None:
+    install.host = Reading(memory_b=2 * DEFAULT_LIMITS.memory_b, cpus=1024)
+    install.daemon.step()
+    assert shortfalls(install) == []
+
+    install.write(
+        TWO_WORLDS.replace("port = 2456", f'port = 2456\nmemory = "{DEFAULT_LIMITS.memory_b // 2**30 + 1}GiB"')
     )
-    assert shortfalls(install) == [{"kind": "disk", "asked": 2**30, "has": 100, "holds": ["worlds"]}]
+    install.daemon.step()
+    assert install.pending("Meadowfold") == {"generation": 2, "waits_for": WAITS_FOR_APPLY}
+    assert [found["kind"] for found in shortfalls(install)] == ["memory"]
 
 
 def test_a_shortfall_clears_once_the_manifest_asks_for_less(install: Install) -> None:
-    install.host = Reading(memory_b=2 * DEFAULT_LIMITS.memory_b - 1, cpus=1024, disks=install.host.disks)
+    install.host = Reading(memory_b=2 * DEFAULT_LIMITS.memory_b - 1, cpus=1024)
     install.daemon.step()
     assert [found["kind"] for found in shortfalls(install)] == ["memory"]
 
@@ -235,6 +244,28 @@ def test_a_shortfall_clears_once_the_manifest_asks_for_less(install: Install) ->
     install.write(smaller)
     install.daemon.step()
     assert shortfalls(install) == []
+
+
+def test_a_world_reporting_its_disks_short_is_named_per_disk_and_the_others_are_not(install: Install) -> None:
+    install.disk("Meadowfold", data_free_b=2**30 - 1, backups_free_b=100)
+    install.disk("Ashwake", data_free_b=2**30, backups_free_b=2**40)
+    assert shortfalls(install) == [
+        {"kind": "disk", "world": "Meadowfold", "holds": "data", "asked": 2**30, "has": 2**30 - 1},
+        {"kind": "disk", "world": "Meadowfold", "holds": "backups", "asked": 2**30, "has": 100},
+    ]
+    install.disk("Meadowfold", data_free_b=2**30, backups_free_b=2**30)
+    assert shortfalls(install) == []
+
+
+def test_a_world_with_no_current_reading_has_no_disk_warning(install: Install) -> None:
+    # Ashwake has not reported, and Meadowfold reported a disk and then went silent.
+    install.disk("Meadowfold", data_free_b=0, backups_free_b=0)
+    assert len(shortfalls(install)) == 2
+    install.clock += 16
+    assert shortfalls(install) == []
+    # Reporting again, but of one disk alone.
+    install.disk("Meadowfold", backups_free_b=0)
+    assert [found["holds"] for found in shortfalls(install)] == ["backups"]
 
 
 def test_a_backups_change_reaches_a_world_with_players_online(install: Install) -> None:

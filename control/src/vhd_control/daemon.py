@@ -251,6 +251,11 @@ class Daemon:
             "services": services,
         }
         found = hostcheck.shortfalls(state.generation.limits.values(), self.host())
+        # A world with no current report, as a stopped one, has no reading, and so no warning.
+        views = {child.world: self.book.view(child.world) for child in state.generation.children.values()}
+        found += hostcheck.disk_shortfalls(
+            {world: view.report for world, view in views.items() if view.state != "unknown"}
+        )
         if found:
             document["shortfalls"] = found
         if self.refused is not None:

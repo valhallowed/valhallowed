@@ -63,18 +63,7 @@ def render(generation: Generation, host: Host) -> dict[str, object]:
             **LOCKED_DOWN,
             **LOGGING,
             "networks": [layout.INSTALL_NETWORK],
-            "volumes": [
-                {**install, "read_only": True},
-                generations,
-                control,
-                # Read-only, for the host check's free disk (docs/architecture.md, Host check).
-                {
-                    "type": "bind",
-                    "source": backups_folder(generation.backups, host),
-                    "target": str(layout.BACKUPS_FOLDER),
-                    "read_only": True,
-                },
-            ],
+            "volumes": [{**install, "read_only": True}, generations, control],
         },
         # Named, so --remove-orphans never removes the one-shot running this file. Only
         # compose.yaml's definition, with Docker's socket, ever runs.
