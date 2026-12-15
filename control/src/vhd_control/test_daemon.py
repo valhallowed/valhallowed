@@ -720,6 +720,7 @@ def test_an_early_document_that_is_the_full_one_takes_no_new_number(install: Ins
 
     assert install.handed(MEADOWFOLD) == (3, None)
     assert restore_handed(install) == {"id": kept.id, "backup": BACKUP}
-    generation = install.store.load().generation
-    assert generation is not None and generation.number == 3
+    state = install.store.load()
+    assert state.generation is not None and state.generation.number == 3
+    assert state.handed[MEADOWFOLD].child == state.generation.children[MEADOWFOLD]
     assert install.pending("Meadowfold") == {"generation": 3, "waits_for": WAITS_FOR_APPLY}
