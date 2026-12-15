@@ -569,9 +569,14 @@ def test_a_restore_asked_while_a_restart_waits_is_handed_at_once_and_the_restart
     # Another world adopts the new number in place, without the restore.
     assert install.handed(ASHWAKE) == (4, None)
     assert restore_handed(install, ASHWAKE) is None
+    # So do the services.
+    for name in ("database", "intake", "web-map"):
+        assert served(install, name)["generation"] == 4
 
     install.daemon.step()
     assert install.handed(MEADOWFOLD) == (3, None)
+    generation = install.store.load().generation
+    assert generation is not None and generation.number == 4
 
     install.players("Meadowfold", 0)
     install.daemon.step()
@@ -581,7 +586,7 @@ def test_a_restore_asked_while_a_restart_waits_is_handed_at_once_and_the_restart
     assert install.pending("Meadowfold") == {"generation": 4, "waits_for": WAITS_FOR_EMPTY}
 
 
-def test_handing_a_restore_ahead_moves_the_number_once_and_a_restart_of_the_control_plane_keeps_it(
+def test_handing_a_restore_early_moves_the_number_once_and_a_restart_of_the_control_plane_keeps_it(
     install: Install,
 ) -> None:
     reports(install)
@@ -651,9 +656,70 @@ def test_a_restore_still_judged_stays_in_what_the_world_holds_while_a_restart_wa
     assert restore_handed(install) == {"id": kept.id, "backup": BACKUP}
 
 
-def test_nothing_is_handed_ahead_when_the_waiting_change_alone_waits(install: Install) -> None:
+def test_nothing_is_handed_early_when_the_waiting_change_alone_waits(install: Install) -> None:
     reports(install)
     install.write(TWO_WORLDS, PASSWORD)
     install.daemon.step()
     assert install.handed(MEADOWFOLD) == (1, None)
     assert install.pending("Meadowfold") == {"generation": 2, "waits_for": WAITS_FOR_EMPTY}
+
+
+def test_a_restore_replaced_while_a_new_port_waits_for_vhd_apply_is_handed_again_and_the_number_moves_again(
+    install: Install,
+) -> None:
+    reports(install)
+    install.write(TWO_WORLDS.replace("2456", "2462"))
+    install.daemon.step()
+    install.daemon.request_restore("Meadowfold", BACKUP)
+    install.daemon.step()
+    assert install.store.load().handed[MEADOWFOLD].number == 3
+    other = install.daemon.request_restore("Meadowfold", "20261118T204012Z")
+    install.daemon.step()
+
+    assert restore_handed(install) == {"id": other.id, "backup": "20261118T204012Z"}
+    assert install.store.load().handed[MEADOWFOLD].number == 5
+    assert install.pending("Meadowfold") == {"generation": 6, "waits_for": WAITS_FOR_APPLY}
+    assert install.handed(ASHWAKE) == (6, None)
+
+
+def test_a_world_removed_while_another_holds_an_early_document_leaves_it_as_it_is(install: Install) -> None:
+    reports(install)
+    install.write(TWO_WORLDS, PASSWORD)
+    kept = install.daemon.request_restore("Meadowfold", BACKUP)
+    install.daemon.step()
+    install.write("schema = 1\n\n[world.Meadowfold]\nport = 2456\n", PASSWORD)
+    install.daemon.step()
+
+    assert restore_handed(install) == {"id": kept.id, "backup": BACKUP}
+    assert install.handed(MEADOWFOLD) == (2, None)
+    status = install.daemon.status()
+    assert status is not None
+    assert status["worlds"]["Ashwake"]["removed"] is True
+    assert status["worlds"]["Meadowfold"]["published"] == 2
+    assert status["worlds"]["Meadowfold"]["pending"] == {"generation": 4, "waits_for": WAITS_FOR_EMPTY}
+
+
+def test_a_world_added_while_another_holds_an_early_document_waits_for_vhd_apply_alone(install: Install) -> None:
+    reports(install)
+    install.write(TWO_WORLDS + "\n[world.Emberfjord]\nport = 2462\n", PASSWORD)
+    kept = install.daemon.request_restore("Meadowfold", BACKUP)
+    install.daemon.step()
+
+    assert restore_handed(install) == {"id": kept.id, "backup": BACKUP}
+    assert install.pending("Emberfjord") == {"generation": 3, "waits_for": WAITS_FOR_APPLY}
+    assert install.pending("Meadowfold") == {"generation": 3, "waits_for": WAITS_FOR_EMPTY}
+    assert child_id("Emberfjord") not in install.store.load().handed
+
+
+def test_an_early_document_that_is_the_full_one_takes_no_new_number(install: Install) -> None:
+    reports(install)
+    install.write(TWO_WORLDS + '\n[backups]\npath = "/srv/backups"\nkeep = 48\n')
+    install.daemon.step()
+    kept = install.daemon.request_restore("Meadowfold", BACKUP)
+    install.daemon.step()
+
+    assert install.handed(MEADOWFOLD) == (3, None)
+    assert restore_handed(install) == {"id": kept.id, "backup": BACKUP}
+    generation = install.store.load().generation
+    assert generation is not None and generation.number == 3
+    assert install.pending("Meadowfold") == {"generation": 3, "waits_for": WAITS_FOR_APPLY}
