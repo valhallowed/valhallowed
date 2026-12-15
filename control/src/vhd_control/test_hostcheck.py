@@ -109,5 +109,9 @@ def _runtime_reserve() -> int:
     raise AssertionError("RESERVE is neither a number nor `n << m`: teach this test its new shape")
 
 
-def test_the_backups_threshold_is_the_runtimes_reserve() -> None:
-    assert BACKUPS_MIN_FREE_B == _runtime_reserve()
+def test_both_disk_thresholds_are_the_runtimes_reserve() -> None:
+    # The runtime keeps RESERVE free on the backups folder for a backup and on the data volume for a
+    # restore (restore.py), so each warning starts where the runtime refuses.
+    reserve = _runtime_reserve()
+    assert BACKUPS_MIN_FREE_B == reserve
+    assert DATA_MIN_FREE_B == reserve
