@@ -176,15 +176,29 @@ def show_status(status: dict[str, Any], out: TextIO, now: datetime | None = None
 
 
 def _shortfall(shortfall: dict[str, Any]) -> str:
-    """A shortfall of the host as a warning: what the install asks and what the host has. Every world
-    keeps running."""
+    """A shortfall of the host as a warning: what the install asks, what the host has, and what it
+    means. Every world keeps running."""
     asked, has = shortfall["asked"], shortfall["has"]
     if shortfall["kind"] == "memory":
-        return f"warning: the worlds' memory limits add up to {_size(asked)}; the host has {_size(has)}"
+        return (
+            f"warning: the worlds' memory limits add up to {_size(asked)}, more than the host's {_size(has)}; "
+            "a world may be killed for memory under load"
+        )
     if shortfall["kind"] == "cpus":
-        return f"warning: the worlds' CPU limits add up to {asked}; the host has {has}"
-    holds = " and ".join(shortfall["holds"])
-    return f"warning: the disk holding the {holds} has {_size(has)} free; the install asks it to keep {_size(asked)}"
+        return (
+            f"warning: the worlds' CPU limits add up to {asked}, more than the host's {has}; "
+            "worlds may contend for CPU under load"
+        )
+    world = shortfall["world"]
+    if shortfall["holds"] == "backups":
+        return (
+            f"warning: {world}'s backups folder has {_size(has)} free, under the {_size(asked)} its runtime keeps "
+            "free to take a backup; its backups have stopped"
+        )
+    return (
+        f"warning: {world}'s data volume has {_size(has)} free, under the {_size(asked)} a restore keeps free; "
+        "a restore of it is refused"
+    )
 
 
 def _size(size: int) -> str:

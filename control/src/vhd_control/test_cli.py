@@ -35,7 +35,8 @@ def test_status_prints_each_shortfall_as_a_warning_before_the_worlds() -> None:
         "shortfalls": [
             {"kind": "memory", "asked": 12 * 2**30, "has": 11 * 2**30 + 2**29},
             {"kind": "cpus", "asked": 6, "has": 4},
-            {"kind": "disk", "asked": 2**30, "has": 500 * 2**20, "holds": ["worlds", "backups"]},
+            {"kind": "disk", "world": "Ashwake", "holds": "backups", "asked": 2**30, "has": 500 * 2**20},
+            {"kind": "disk", "world": "Ashwake", "holds": "data", "asked": 2**30, "has": 0},
         ],
         "worlds": {"Ashwake": {"state": "unknown"}},
         "services": {},
@@ -44,9 +45,13 @@ def test_status_prints_each_shortfall_as_a_warning_before_the_worlds() -> None:
     cli.show_status(status, out)
     assert out.getvalue().splitlines() == [
         "generation 3",
-        "warning: the worlds' memory limits add up to 12 GiB; the host has 11.5 GiB",
-        "warning: the worlds' CPU limits add up to 6; the host has 4",
-        "warning: the disk holding the worlds and backups has 500 MiB free; the install asks it to keep 1 GiB",
+        "warning: the worlds' memory limits add up to 12 GiB, more than the host's 11.5 GiB; "
+        "a world may be killed for memory under load",
+        "warning: the worlds' CPU limits add up to 6, more than the host's 4; worlds may contend for CPU under load",
+        "warning: Ashwake's backups folder has 500 MiB free, under the 1 GiB its runtime keeps free to take a backup; "
+        "its backups have stopped",
+        "warning: Ashwake's data volume has 0 MiB free, under the 1 GiB a restore keeps free; "
+        "a restore of it is refused",
         "Ashwake: unknown",
     ]
 
