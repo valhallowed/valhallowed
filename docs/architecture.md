@@ -198,9 +198,16 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   any other, so the control plane hands it at once and the runtime alone makes
   it wait for an empty world, keeping its backup from pruning meanwhile.
   Status shows it pending until the runtime acts on it. A restore rides its
-  world's generation, so one asked for while another change to that world is
-  pending waits with that change, unhanded; if pruning removes its backup
-  meanwhile, the runtime refuses it and status says why. A restore asked for
+  world's generation, and a change to that world that waits, for an empty world
+  or for `vhd apply`, does not hold it back: the control plane hands the world
+  at once an early document: the last one it handed, with the newest backup
+  settings, updates and restore, which the runtime takes in place and gates as
+  any restore. The waiting change takes the next generation number, with every
+  document the same, so every other child adopts it in place, and its full
+  document is handed under that number once it may be. Status shows the world's
+  published number and the waiting one as pending. The runtime keeps the
+  restore's backup from pruning from the first document that names it, so a
+  restore keeps its backup however long its world waits. A restore asked for
   another backup replaces the one under way, as a newer generation does.
 - **Children read only the effective configuration.** Generated files, such as
   the plugin's BepInEx config, are never edited by hand.
@@ -227,11 +234,11 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   newest backup of each of the newest 14 days (UTC) that have one, removes the
   oldest first, and never removes the newest, nor the newest backup an import
   took, whose record says so: `vhd import` asks for its restore as it keeps it,
-  and that restore may wait unhanded behind another change to the world for as
-  long as that change waits. One per world, so it bounds what it keeps; once a
-  later import exists, the older one prunes like any other. How often and how
-  many are defaults the manifest can change, each count at most 100, so a status
-  names at most 202 backups: the counts' 200, the backup a restore asks for and
+  because the runtime could prune that backup before the control plane's next
+  pass hands the restore and the runtime reads it. One per world, so it bounds
+  what it keeps; once a later import exists, the older one prunes like any
+  other. How often and how many are defaults the manifest can change, each
+  count at most 100, so a status names at most 202 backups: the counts' 200, the backup a restore asks for and
   the newest import. Backups live in a `backups` folder in the install folder, a
   folder for each world that only its runtime mounts, and the one-off container
   an import or an export runs in. A Docker volume would go, with the world it
@@ -324,10 +331,11 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   removes it on a refusal. It takes any save name, a world the manifest dropped
   among them, from the backups folder the world's container mounted, or the one
   the manifest names before `vhd apply` has created any; a world with no backups
-  folder there is refused before anything runs. A restore or an import waits as
-  a pending change while its world has players online, like a game-server
-  restart, unless the server manager confirms it; a restore waits in its runtime
-  (Restart gating is shared), and `vhd apply` counts one its runtime has not
+  folder there is refused before anything runs. A restore, an import's among
+  them, is handed to its world's runtime at once, even while another change to
+  the world waits, and the runtime holds it until the world has no players, like
+  a game-server restart, unless the server manager confirms it (Restart gating
+  is shared). `vhd apply` counts one its runtime has not
   acted on as a restart, so an apply while it waits for an empty world asks for
   `--disconnect-players`, which confirms it.
 - **Updates.** Every start updates the dedicated server, under either update

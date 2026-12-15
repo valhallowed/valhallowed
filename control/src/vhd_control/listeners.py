@@ -93,6 +93,17 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         _log.debug(format, *args)
 
+    def not_found(self) -> None:
+        """Answer 404 for a path this listener does not serve, once a body it would take is read:
+        closing on unread data resets the connection, and the sender may then never see the answer."""
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            length = 0
+        if 0 < length <= MAX_BODY:
+            self.rfile.read(length)
+        self.reply(HTTPStatus.NOT_FOUND)
+
     def read_json(self) -> object | None:
         """The request's JSON body, or None once it has replied why there is none."""
         try:
@@ -196,7 +207,7 @@ def status_server(
     class Handler(_Handler):
         def do_POST(self) -> None:
             if self.path != "/status":
-                self.reply(HTTPStatus.NOT_FOUND)
+                self.not_found()
                 return
             document = self.read_json()
             if document is None:
@@ -262,7 +273,7 @@ def control_server(daemon: Daemon, path: Path) -> _UnixServer:
     class Handler(_Handler):
         def do_GET(self) -> None:
             if self.path != "/status":
-                self.reply(HTTPStatus.NOT_FOUND)
+                self.not_found()
                 return
             status = daemon.status()
             if status is None:
@@ -274,7 +285,7 @@ def control_server(daemon: Daemon, path: Path) -> _UnixServer:
             """An operator action: validated whole against its contract, then by the control plane
             against the install (G6). A refusal changes nothing (actions fail closed)."""
             if self.path != "/restore":
-                self.reply(HTTPStatus.NOT_FOUND)
+                self.not_found()
                 return
             document = self.read_json()
             if document is None:

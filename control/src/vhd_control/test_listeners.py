@@ -348,6 +348,21 @@ def test_the_control_api_posts_to_restore_and_nothing_else(control: Control) -> 
     assert status == http.client.NOT_FOUND
 
 
+def test_a_post_to_another_path_is_answered_once_its_body_is_read(control: Control) -> None:
+    # Answered and closed before the body arrives, the connection resets, and the sender may see a
+    # broken pipe in place of the 404.
+    body = json.dumps({"contract": 1, "world": "Meadowfold", "backup": BACKUP}).encode()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sender:
+        sender.connect(str(control.path))
+        sender.settimeout(0.2)
+        sender.sendall(f"POST /status HTTP/1.1\r\nHost: vhd\r\nContent-Length: {len(body)}\r\n\r\n".encode())
+        with pytest.raises(TimeoutError):
+            sender.recv(1)
+        sender.settimeout(5)
+        sender.sendall(body)
+        assert sender.recv(64).startswith(b"HTTP/1.0 404")
+
+
 @pytest.mark.parametrize("status", [404, 409, 503])
 def test_what_the_daemon_refuses_a_restore_for_reaches_the_caller_as_it_said_it(
     control: Control, monkeypatch: pytest.MonkeyPatch, status: int

@@ -519,8 +519,8 @@ def prune(place: Place, keep: int, keep_daily: int, now: datetime) -> tuple[list
     """Remove the backups the settings no longer keep, oldest first: the newest keep stay, and the
     newest of each of the newest keep_daily days, in UTC, that hold one; the newest backup is
     always among them, and so are the place's spare, the backup a restore asks for, and the newest
-    backup an import took. vhd asks for that import's restore as it keeps it, and the restore may
-    wait unhanded behind another change to the world for as long as that change waits; once a
+    backup an import took. vhd asks for that import's restore as it keeps it, which covers the gap
+    until the control plane's next pass hands the restore and the runtime next reads it; once a
     later import exists, the older one prunes like any other backup. Each is renamed out of the
     backups first, so one cut short is never left as a backup. Returns the backups left, newest
     first, and why one could not be removed."""

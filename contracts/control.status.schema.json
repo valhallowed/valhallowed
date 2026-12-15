@@ -59,7 +59,7 @@
           "minimum": 1
         },
         "pending": {
-          "description": "A generation newer than the one this world's runtime runs, which waits: in the control plane, or, for a restore handed to the runtime, in the runtime.",
+          "description": "A generation that waits: in the control plane, or, for a restore handed to the runtime, in the runtime. It is newer than the one this world's runtime runs, except when only the world's container waits for vhd apply, which its runtime already runs the documents of.",
           "type": "object",
           "additionalProperties": false,
           "required": ["generation", "waits_for"],
