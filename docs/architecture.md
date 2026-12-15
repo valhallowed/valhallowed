@@ -200,7 +200,7 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   Status shows it pending until the runtime acts on it. A restore rides its
   world's generation, and a change to that world that waits, for an empty world
   or for `vhd apply`, does not hold it back: the control plane hands the world
-  at once a document that keeps what its runtime runs on, with the newest backup
+  at once an early document: the last one it handed, with the newest backup
   settings, updates and restore, which the runtime takes in place and gates as
   any restore. The waiting change takes the next generation number, with every
   document the same, so every other child adopts it in place, and its full
@@ -234,8 +234,8 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   newest backup of each of the newest 14 days (UTC) that have one, removes the
   oldest first, and never removes the newest, nor the newest backup an import
   took, whose record says so: `vhd import` asks for its restore as it keeps it,
-  and the runtime may prune before the restore reaches it, a pass of the
-  control plane later. One per world, so it bounds what it keeps; once a
+  until the pass of the control plane that hands the restore and the runtime's
+  next read of it, before which the runtime could prune it. One per world, so it bounds what it keeps; once a
   later import exists, the older one prunes like any other. How often and how
   many are defaults the manifest can change, each count at most 100, so a status
   names at most 202 backups: the counts' 200, the backup a restore asks for and

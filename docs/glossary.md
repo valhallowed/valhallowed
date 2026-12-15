@@ -115,6 +115,12 @@ hands it and sets no policy.
 Reconcile produces it whole or not at all: when a new manifest is rejected,
 the last good generation keeps running. Each child receives its own part, its
 generation document (B1), and adopts all of it or none.
+A world's change that waits for an empty world or for `vhd apply` does not hold
+back its restore: the world is handed an early document, the last document it
+was handed with the newest backup settings, updates and restore, under the
+generation's number, which then labels that document for that world alone. The
+generation takes the next number with every document the same, which the other
+children adopt in place, and the world's full document follows under it.
 
 **Hold** — A game runtime whose game is not running, without a Docker socket
 (G13): after the world failed world truth; while its files are replaced at a
