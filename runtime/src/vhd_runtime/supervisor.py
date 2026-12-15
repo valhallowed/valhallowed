@@ -187,7 +187,12 @@ class Supervisor:
     executor: Executor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
     # Checks Steam's public game build off the loop, apart from the backups, so neither waits on the other.
     checker: Executor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
+    # Measures the disks off the loop, apart from the others: a disk that hangs delays only its own reading.
+    measurer: Executor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
     wall: Callable[[], datetime] = lambda: datetime.now(UTC)
+    # The disks' newest reading, and the measurement under way off the loop.
+    _disk: status.Disk = field(default_factory=status.Disk, init=False)
+    _measuring: Future[status.Disk] | None = field(default=None, init=False)
     _stop: bool = field(default=False, init=False)
     _problem: str | None = field(default=None, init=False)
     _remembered: int | None = field(default=None, init=False)
@@ -800,10 +805,23 @@ class Supervisor:
             report["failure"] = self._backup_failure
         return report
 
-    def _disk_status(self) -> status.Disk:
-        """The free bytes of the disks holding the data volume and the backups folder, which the
-        control plane's host check judges. Observations fail soft: a disk that cannot be measured
-        is left out."""
+    def _measure_disks(self) -> None:
+        """Take in the newest measurement of the disks holding the data volume and the backups folder,
+        which the control plane's host check judges, and start the next. It runs off the loop: a call on
+        a disk that hangs would stop the loop reporting, so a report carries the newest reading taken,
+        and none before the first."""
+        if self._measuring is not None and self._measuring.done():
+            self._disk = self._measuring.result()
+            self._measuring = None
+        if self._measuring is None:
+            self._measuring = self.measurer.submit(self._disk_free)
+            if self._measuring.done():
+                self._disk = self._measuring.result()
+                self._measuring = None
+
+    def _disk_free(self) -> status.Disk:
+        """The free bytes of each disk. Observations fail soft: a disk that cannot be measured is left
+        out. Runs off the loop."""
         disk: status.Disk = {}
         try:
             disk["data_free_b"] = shutil.disk_usage(self.paths.data).free
@@ -821,9 +839,9 @@ class Supervisor:
         backed_up = self._backups_status()
         if backed_up is not None:
             report["backups"] = backed_up
-        disk = self._disk_status()
-        if disk:
-            report["disk"] = disk
+        self._measure_disks()
+        if self._disk:
+            report["disk"] = self._disk.copy()
         if self._restore_report is not None:
             report["restore"] = self._restore_report
         update: status.Update = {}

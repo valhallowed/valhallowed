@@ -240,7 +240,12 @@ class World:
         for when in range(int(start), int(start) + 3000, 5):
             self.time.at(when, lambda: self.plugin_reports(objects, players()))
 
-    def supervisor(self, run_steamcmd: steam.Run | None = None, fetch: steam.Fetch | None = None) -> Supervisor:
+    def supervisor(
+        self,
+        run_steamcmd: steam.Run | None = None,
+        fetch: steam.Fetch | None = None,
+        measurer: Executor | None = None,
+    ) -> Supervisor:
         def launch(command: list[str], env: dict[str, str], cwd: Path) -> FakeProcess:
             self.launches.append(command)
             return self.process
@@ -264,6 +269,7 @@ class World:
             environ={},
             executor=Immediate(),
             checker=Immediate(),
+            measurer=measurer or Immediate(),
             wall=self.now,
         )
 
@@ -352,6 +358,44 @@ def test_every_report_carries_the_free_bytes_of_the_disks_holding_its_data_and_i
     assert sup.run() == 0
     assert world.reports
     assert all(report["disk"] == {"data_free_b": 700, "backups_free_b": 300} for report in world.reports)
+
+
+class Held(Executor):
+    """Starts each task and finishes none until told, as a call on a disk that hangs."""
+
+    def __init__(self) -> None:
+        self.tasks: list[tuple[Future[Any], Callable[[], Any]]] = []
+
+    def submit(self, fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]:
+        future: Future[T] = Future()
+        self.tasks.append((future, lambda: fn(*args, **kwargs)))
+        return future
+
+    def finish(self) -> None:
+        for future, task in self.tasks:
+            if not future.done():
+                future.set_result(task())
+
+
+def test_a_disk_that_hangs_delays_no_report_and_the_newest_reading_follows_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: shutil._ntuple_diskusage(1000, 0, 400))
+    world.generation()
+    world.save()
+    held = Held()
+    sup = world.supervisor(measurer=held)
+    world.plugin_running(48113)
+    world.time.at(30, held.finish)
+    world.stop_at(60, sup)
+
+    assert sup.run() == 0
+    assert len(held.tasks) >= 1
+    disks = [report.get("disk") for report in world.reports]
+    # Reported without waiting, with no reading before the first lands, and the newest after it.
+    assert disks[0] is None
+    assert disks[-1] == {"data_free_b": 400, "backups_free_b": 400}
+    assert len(world.reports) > 3
 
 
 def test_a_disk_that_cannot_be_measured_is_left_out_of_the_report(
