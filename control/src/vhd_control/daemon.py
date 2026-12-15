@@ -3,8 +3,9 @@
 What a runtime may have depends on what the change costs it (Change cost):
 - documents equal but for their number, backups and updates: always, since the runtime adopts
   them in place;
-- a restore, at once: the runtime keeps the backup it names from pruning, and itself makes it wait
-  for an empty world, unless vhd apply --disconnect-players confirms it;
+- a restore, at once, even while another change to its world waits: the runtime keeps the backup it
+  names from pruning, and itself makes it wait for an empty world, unless vhd apply
+  --disconnect-players confirms it;
 - anything else restarts its game, so it waits while players may be online (an empty world);
 - a new world, a new port or a new backups folder changes its container, so it waits for vhd apply.
 A data-layer service takes every generation at once: it faces no players, and adopts its
@@ -15,10 +16,12 @@ added or removed).
 vhd apply hands every child its documents itself, once the server manager has confirmed
 any restart, so it is also how a waiting change is applied now.
 A restore the server manager asks for (POST /restore) stays in the state until the world's runtime
-reports how it ended; dropping it then restarts nothing. It rides the world's generation, so while
-another change to that world waits for an empty world or for vhd apply, the restore waits with it,
-unhanded: the runtime does not yet keep its backup from pruning, and a restore whose backup was
-pruned meanwhile fails closed.
+reports how it ended; dropping it then restarts nothing. It rides the world's generation, but a change
+to that world that waits for an empty world or for vhd apply does not hold it back: the world is
+handed at once what its runtime runs with the newest backups, updates and restore (Child.ahead),
+under the generation's number, and the waiting change takes the next number, with every document
+the same, which the other children adopt in place. The full documents follow under it once they may
+be handed, so the restore keeps its backup from pruning however long the change waits.
 """
 
 import logging
