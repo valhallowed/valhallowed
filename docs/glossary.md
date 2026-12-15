@@ -91,6 +91,13 @@ web map and the database. Each service runs as its own child (G14).
 **Default** — What VHD uses when the manifest says nothing: a value or a
 built-in service. Every default works with no setup.
 
+**Early document** — What a world is handed for its restore while another
+change to it waits for an empty world or for `vhd apply`: the last document it
+was handed, with the newest backup settings, updates and restore. It goes under
+the generation's number, which labels it for that world alone. The generation
+then takes the next number with every document the same, which the other
+children adopt in place, and the world's full document follows under it.
+
 **Effective configuration** — The complete configuration reconcile derives from
 the manifest, secrets and defaults. Children read only this.
 
@@ -115,12 +122,8 @@ hands it and sets no policy.
 Reconcile produces it whole or not at all: when a new manifest is rejected,
 the last good generation keeps running. Each child receives its own part, its
 generation document (B1), and adopts all of it or none.
-A world's change that waits for an empty world or for `vhd apply` does not hold
-back its restore: the world is handed an early document, the last document it
-was handed with the newest backup settings, updates and restore, under the
-generation's number, which then labels that document for that world alone. The
-generation takes the next number with every document the same, which the other
-children adopt in place, and the world's full document follows under it.
+A world whose change waits may first be handed an early document (see Early
+document).
 
 **Hold** — A game runtime whose game is not running, without a Docker socket
 (G13): after the world failed world truth; while its files are replaced at a
