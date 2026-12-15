@@ -23,6 +23,8 @@ MAP_EXPORT = "map-export"
 WEB_MAP_EXPORTS = PurePosixPath("/map-export")
 # Where each world's runtime mounts its own folder of the install's backups.
 BACKUPS = PurePosixPath("/backups")
+# Where the control plane mounts the folder of every world's backups, read-only, for the host check.
+BACKUPS_FOLDER = Path("/backups")
 # The database the services share, and the role each service signs in as.
 DATABASE_NAME = "vhd"
 INTAKE_ROLE = "intake"

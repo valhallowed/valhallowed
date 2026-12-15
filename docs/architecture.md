@@ -142,8 +142,8 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
 - **Host check.** At first start and on every reconcile, the control plane
   compares what the manifest asks for with what the host has. A shortfall is a
   warning in status, never a silent failure and never a reason to stop a
-  world; it clears on the pass after the manifest asks for less or the host
-  has more.
+  world; it clears once the manifest asks for less or the host has more. A
+  value the control plane cannot read is not checked.
   - *Memory and CPUs.* The worlds' limits (Resource limits, above), added up,
     against the host's memory and CPUs. The data layer's containers have no
     limits, so they add nothing. The control plane reads the host's from its

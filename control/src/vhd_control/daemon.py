@@ -29,11 +29,12 @@ change waits.
 import logging
 import secrets
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from vhd_control import manifest
+from vhd_control import hostcheck, manifest
 from vhd_control.manifest import InvalidSettings, Settings
 from vhd_control.reconcile import Child, Generation, Restore, reconcile
 from vhd_control.schemas import Schemas
@@ -66,6 +67,8 @@ class Daemon:
     store: Store
     schemas: Schemas
     book: StatusBook
+    # What the host has, read each time status is asked.
+    host: Callable[[], hostcheck.Reading] = hostcheck.read
     _settings: Settings | None = field(default=None, init=False)
     _stamp: tuple[int | None, ...] | None = field(default=None, init=False)
     # Why the newest files were refused, and why the settings they hold were.
@@ -247,6 +250,9 @@ class Daemon:
             "worlds": worlds,
             "services": services,
         }
+        found = hostcheck.shortfalls(state.generation.limits.values(), self.host())
+        if found:
+            document["shortfalls"] = found
         if self.refused is not None:
             document["refused"] = self.refused
         if state.override is not None:

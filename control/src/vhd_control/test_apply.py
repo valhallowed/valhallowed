@@ -228,6 +228,17 @@ def test_each_world_runs_under_the_limits_the_manifest_gives_it_or_the_schema_de
     }
 
 
+def test_the_control_plane_mounts_the_backups_folder_read_only_for_the_host_check(setup: Setup) -> None:
+    setup.apply()
+    volumes = setup.rendered()["services"]["control-plane"]["volumes"]
+    assert {"type": "bind", "source": "/srv/vhd/backups", "target": "/backups", "read_only": True} in volumes
+
+    (setup.install / "manifest.toml").write_text(TWO_WORLDS + '\n[backups]\npath = "/mnt/disk/backups"\n')
+    setup.apply()
+    volumes = setup.rendered()["services"]["control-plane"]["volumes"]
+    assert {"type": "bind", "source": "/mnt/disk/backups", "target": "/backups", "read_only": True} in volumes
+
+
 def test_a_limit_change_recreates_only_its_world_and_restarts_it_only_when_confirmed(setup: Setup) -> None:
     setup.apply()
     setup.docker.running = [MEADOWFOLD, ASHWAKE]
@@ -330,7 +341,8 @@ def test_each_world_mounts_only_its_own_backup_folder(setup: Setup) -> None:
     assert all(
         v.get("source", "").startswith("/srv/vhd/backups") is False
         for name, service in services.items()
-        if name not in (MEADOWFOLD, ASHWAKE)
+        # The control plane mounts the whole folder, read-only, for the host check.
+        if name not in (MEADOWFOLD, ASHWAKE, "control-plane")
         for v in service.get("volumes", [])
     )
     assert Store(setup.volume).load().backups_applied == "backups"

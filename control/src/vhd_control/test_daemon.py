@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from vhd_control.daemon import WAITS_FOR_APPLY, WAITS_FOR_EMPTY, ActionRefused, Daemon
+from vhd_control.hostcheck import Disk, Reading
 from vhd_control.manifest import Limits, load
 from vhd_control.naming import child_id
 from vhd_control.reconcile import reconcile
@@ -40,9 +41,11 @@ class Install:
         self.store = Store(self.volume)
         self.book = StatusBook()
         self.edits = 0
+        # A host with room for everything, until a test says it has less.
+        self.host = Reading(memory_b=2**50, cpus=1024, disks=(Disk(2**50, ("worlds", "backups")),))
         self.write(TWO_WORLDS)
         self.apply()
-        self.daemon = Daemon(self.folder, self.store, SCHEMAS, self.book)
+        self.daemon = Daemon(self.folder, self.store, SCHEMAS, self.book, lambda: self.host)
 
     def write(self, manifest: str, secrets: str | None = None) -> None:
         """Edit the files, moving their modification times as an edit a second later would."""
@@ -184,6 +187,54 @@ def test_an_install_applied_before_limits_waits_for_vhd_apply_for_every_world(in
     install.daemon.step()
     assert install.pending("Meadowfold") == {"generation": 1, "waits_for": WAITS_FOR_APPLY}
     assert install.pending("Ashwake") == {"generation": 1, "waits_for": WAITS_FOR_APPLY}
+
+
+def shortfalls(install: Install) -> list[dict[str, object]]:
+    """What status says the host lacks, checked against the control status contract."""
+    status = install.daemon.status()
+    assert status is not None
+    assert SCHEMAS.problem("contracts/control.status.schema.json", status) is None
+    found: list[dict[str, object]] = status.get("shortfalls", [])
+    return found
+
+
+def test_a_host_with_room_for_the_limits_has_no_shortfall(install: Install) -> None:
+    install.daemon.step()
+    assert shortfalls(install) == []
+
+
+def test_the_limits_added_up_beyond_the_host_are_named_and_stop_no_world(install: Install) -> None:
+    install.host = Reading(
+        memory_b=2 * DEFAULT_LIMITS.memory_b - 1, cpus=2 * DEFAULT_LIMITS.cpus - 1, disks=install.host.disks
+    )
+    install.players("Meadowfold", 0)
+    install.daemon.step()
+    assert shortfalls(install) == [
+        {"kind": "memory", "asked": 2 * DEFAULT_LIMITS.memory_b, "has": 2 * DEFAULT_LIMITS.memory_b - 1},
+        {"kind": "cpus", "asked": 2 * DEFAULT_LIMITS.cpus, "has": 2 * DEFAULT_LIMITS.cpus - 1},
+    ]
+    assert install.pending("Meadowfold") is None
+    assert install.handed(MEADOWFOLD) == (1, None)
+
+
+def test_a_disk_short_of_what_backups_keep_free_is_named(install: Install) -> None:
+    install.host = Reading(
+        install.host.memory_b, install.host.cpus, (Disk(100, ("worlds",)), Disk(2**50, ("backups",)))
+    )
+    assert shortfalls(install) == [{"kind": "disk", "asked": 2**30, "has": 100, "holds": ["worlds"]}]
+
+
+def test_a_shortfall_clears_once_the_manifest_asks_for_less(install: Install) -> None:
+    install.host = Reading(memory_b=2 * DEFAULT_LIMITS.memory_b - 1, cpus=1024, disks=install.host.disks)
+    install.daemon.step()
+    assert [found["kind"] for found in shortfalls(install)] == ["memory"]
+
+    smaller = TWO_WORLDS.replace("port = 2456", 'port = 2456\nmemory = "3GiB"').replace(
+        "port = 2459", 'port = 2459\nmemory = "3GiB"'
+    )
+    install.write(smaller)
+    install.daemon.step()
+    assert shortfalls(install) == []
 
 
 def test_a_backups_change_reaches_a_world_with_players_online(install: Install) -> None:
