@@ -234,11 +234,11 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   newest backup of each of the newest 14 days (UTC) that have one, removes the
   oldest first, and never removes the newest, nor the newest backup an import
   took, whose record says so: `vhd import` asks for its restore as it keeps it,
-  until the pass of the control plane that hands the restore and the runtime's
-  next read of it, before which the runtime could prune it. One per world, so it bounds what it keeps; once a
-  later import exists, the older one prunes like any other. How often and how
-  many are defaults the manifest can change, each count at most 100, so a status
-  names at most 202 backups: the counts' 200, the backup a restore asks for and
+  because the runtime could prune that backup before the control plane's next
+  pass hands the restore and the runtime reads it. One per world, so it bounds
+  what it keeps; once a later import exists, the older one prunes like any
+  other. How often and how many are defaults the manifest can change, each
+  count at most 100, so a status names at most 202 backups: the counts' 200, the backup a restore asks for and
   the newest import. Backups live in a `backups` folder in the install folder, a
   folder for each world that only its runtime mounts, and the one-off container
   an import or an export runs in. A Docker volume would go, with the world it
