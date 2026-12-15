@@ -218,9 +218,12 @@ def test_each_world_runs_under_the_limits_the_manifest_gives_it_or_the_schema_de
     services = setup.rendered()["services"]
 
     assert (services[MEADOWFOLD]["mem_limit"], services[MEADOWFOLD]["cpus"]) == (8 * 2**30, 3)
+    for cid in (MEADOWFOLD, ASHWAKE):
+        assert services[cid]["memswap_limit"] == services[cid]["mem_limit"]
     assert (services[ASHWAKE]["mem_limit"], services[ASHWAKE]["cpus"]) == (DEFAULT_LIMITS.memory_b, DEFAULT_LIMITS.cpus)
     for name in ("control-plane", "database", "intake", "web-map"):
         assert "mem_limit" not in services[name]
+        assert "memswap_limit" not in services[name]
         assert "cpus" not in services[name]
     assert Store(setup.volume).load().limits_applied == {
         MEADOWFOLD: Limits(8 * 2**30, 3),
@@ -241,6 +244,7 @@ def test_the_control_plane_mounts_the_backups_folder_read_only_for_the_host_chec
 
 def test_a_limit_change_recreates_only_its_world_and_restarts_it_only_when_confirmed(setup: Setup) -> None:
     setup.apply()
+    ashwake = setup.rendered()["services"][ASHWAKE]
     setup.docker.running = [MEADOWFOLD, ASHWAKE]
     setup.players("Meadowfold", 2)
     setup.players("Ashwake", 0)
@@ -251,6 +255,8 @@ def test_a_limit_change_recreates_only_its_world_and_restarts_it_only_when_confi
     setup.apply(disconnect_players=True)
 
     assert setup.rendered()["services"][MEADOWFOLD]["mem_limit"] == 8 * 2**30
+    assert setup.rendered()["services"][ASHWAKE] == ashwake
+    assert not any(ASHWAKE in args for args in setup.docker.streamed if "stop" in args)
     state = Store(setup.volume).load()
     assert state.limits_applied is not None
     assert state.limits_applied[MEADOWFOLD].memory_b == 8 * 2**30
