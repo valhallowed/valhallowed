@@ -7,12 +7,12 @@
 
 # Each version is named once here; its checksums change with it, and
 # scripts/check-upstream.sh reports a newer release.
-ARG DOCKER_VERSION=29.10.0
+ARG DOCKER_VERSION=29.10.2
 ARG COMPOSE_VERSION=5.8.0
 
 FROM vhd-debian AS docker
 ARG DOCKER_VERSION
-ADD --checksum=sha256:7c1ebadc65c716cdc6d35fc78759ed0e4317debf43c21dd12f066f2006999def \
+ADD --checksum=sha256:6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9 \
     https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VERSION}.tgz /tmp/docker.tgz
 RUN tar -xzf /tmp/docker.tgz -C /tmp docker/docker
 
