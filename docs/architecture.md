@@ -164,14 +164,20 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
     disk holding its data volume, which has its save, its server install and
     the copy a restore stages, and of the disk holding its backups folder.
     Each world is judged on its own readings, so two worlds on one disk warn
-    twice, and a pool that reports free space per folder needs no guessing. A
-    backups folder with less than 1 GiB free means that world's backups have
-    stopped: a runtime takes no copy that would leave less (§ Game runtimes,
-    Backups). A data volume with less than 1 GiB free means a restore of that
-    world is refused: it stages the backup there and keeps 1 GiB free. The
-    check cannot size a save, so it warns where those have already stopped, not
-    before. A world whose runtime has stopped, or has not reported for three of
-    its intervals, has no reading, so it has no disk warning either.
+    twice, and free space is read where each world writes, so a pool that
+    shares free space between folders is read correctly. A backups folder with
+    less than 1 GiB free means that world's runtime takes no backup: it takes
+    no copy that would leave less than 1 GiB free, the save's size counted
+    (§ Game runtimes, Backups). A backups folder with more can still be too
+    full for the next copy, so no warning does not prove backups run. A data
+    volume with less than 1 GiB free means a restore of that world is refused:
+    it stages the backup there and keeps 1 GiB free. The control plane holds
+    these two 1 GiB thresholds as its own, and a test holds the first equal to
+    the runtime's reserve. The check cannot size a save, so it warns only where
+    those have already failed. A world whose runtime has stopped, or has not
+    reported for three of its intervals, has no reading, so it has no disk
+    warning either, and neither has a world the manifest dropped while its
+    container runs on until `vhd apply`.
 
   Ports show where they are published: a port already taken on the host fails
   that `vhd apply`, and Compose names it. An install that has run comes back
