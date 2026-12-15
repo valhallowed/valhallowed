@@ -197,10 +197,10 @@ Validated by the control plane, like the manifest.
 
 **Pending change** — A validated change waiting until it can apply: a
 game-server restart, a restore or an import while players are online, or a
-change to the containers that waits for `vhd apply`. A restore, an import's
-among them, is handed to its world's runtime at once, even while another change
-to that world waits, and the runtime holds it until the world is empty; the rest
-wait in the control plane.
+change to the containers, such as a port or a resource limit, that waits for
+`vhd apply`. A restore, an import's among them, is handed to its world's
+runtime at once, even while another change to that world waits, and the runtime
+holds it until the world is empty; the rest wait in the control plane.
 
 **Player** — A person playing in a world. Players use the game and the web map;
 they never touch the control plane.
@@ -236,6 +236,12 @@ between building VHD and running it.
 **Release** — A versioned set of VHD artifacts that share one version: the
 images, `compose.yaml`, the plugin artifact and the manifest and secrets
 schemas.
+
+**Resource limits** — The memory and CPU a world's game runtime may use, set
+on its container: `world.<save name>.memory` and `world.<save name>.cpus`. Each
+is a default the manifest can change (G9), costs a game-server restart, and
+waits as a pending change until `vhd apply` (G13), as a port change does. The
+host check compares them with what the host has.
 
 **Restore** — An operator action that replaces a world's save with one of its
 backups, through a hold, once the save it replaces is backed up. That save is
