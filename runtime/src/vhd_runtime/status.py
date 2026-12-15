@@ -32,6 +32,14 @@ class Backups(TypedDict):
     failure: NotRequired[str]
 
 
+class Disk(TypedDict, total=False):
+    """The free bytes of the disks the runtime writes to: the one holding its data volume, and the
+    one holding its backups folder. A key is absent for a disk it could not measure."""
+
+    data_free_b: int
+    backups_free_b: int
+
+
 # How a restore stands, as the status contract names it.
 RestoreOutcome = Literal["restoring", "done", "failed", "rolled-back"]
 
@@ -65,6 +73,7 @@ class RuntimeStatus(TypedDict):
     objects: NotRequired[int]
     players: NotRequired[int]
     backups: NotRequired[Backups]
+    disk: NotRequired[Disk]
     restore: NotRequired[Restore]
 
 

@@ -338,6 +338,57 @@ def world(tmp_path: Path) -> World:
     return World(tmp_path)
 
 
+def test_every_report_carries_the_free_bytes_of_the_disks_holding_its_data_and_its_backups(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    free = {world.paths.data: 700, world.paths.backups: 300}
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: shutil._ntuple_diskusage(1000, 0, free[Path(path)]))
+    world.generation()
+    world.save()
+    sup = world.supervisor()
+    world.plugin_running(48113)
+    world.stop_at(60, sup)
+
+    assert sup.run() == 0
+    assert world.reports
+    assert all(report["disk"] == {"data_free_b": 700, "backups_free_b": 300} for report in world.reports)
+
+
+def test_a_disk_that_cannot_be_measured_is_left_out_of_the_report(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def usage(path: Path) -> object:
+        if Path(path) == world.paths.backups:
+            raise OSError("stale file handle")
+        return shutil._ntuple_diskusage(1000, 0, 1000)
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    world.generation()
+    world.save()
+    sup = world.supervisor()
+    world.plugin_running(48113)
+    world.stop_at(60, sup)
+
+    assert sup.run() == 0
+    assert all(report["disk"] == {"data_free_b": 1000} for report in world.reports)
+
+
+def test_a_report_has_no_disk_when_neither_can_be_measured(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    def usage(path: Path) -> object:
+        raise OSError("gone")
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    world.generation()
+    world.save()
+    sup = world.supervisor()
+    world.plugin_running(48113)
+    world.stop_at(60, sup)
+
+    assert sup.run() == 0
+    assert world.reports
+    assert all("disk" not in report for report in world.reports)
+
+
 def test_a_runtime_without_its_backup_records_contract_stops_before_it_installs_or_restores(
     world: World, tmp_path: Path
 ) -> None:

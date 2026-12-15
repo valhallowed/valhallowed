@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import random
+import shutil
 import signal
 import subprocess
 import time
@@ -799,11 +800,30 @@ class Supervisor:
             report["failure"] = self._backup_failure
         return report
 
+    def _disk_status(self) -> status.Disk:
+        """The free bytes of the disks holding the data volume and the backups folder, which the
+        control plane's host check judges. Observations fail soft: a disk that cannot be measured
+        is left out."""
+        disk: status.Disk = {}
+        try:
+            disk["data_free_b"] = shutil.disk_usage(self.paths.data).free
+        except OSError:
+            pass
+        try:
+            disk["backups_free_b"] = shutil.disk_usage(self.paths.backups).free
+        except OSError:
+            pass
+        return disk
+
     def _report(self, reporter: status.Reporter, report: status.RuntimeStatus) -> None:
-        """Send a report, with the world's backups, its newest restore and what checks of Steam found."""
+        """Send a report, with the world's backups, its free disk, its newest restore and what checks
+        of Steam found."""
         backed_up = self._backups_status()
         if backed_up is not None:
             report["backups"] = backed_up
+        disk = self._disk_status()
+        if disk:
+            report["disk"] = disk
         if self._restore_report is not None:
             report["restore"] = self._restore_report
         update: status.Update = {}
