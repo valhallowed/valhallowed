@@ -75,7 +75,7 @@
     <h2 id="inside-h">Boundaries inside VHD</h2>
     <figure>
       <div class="frame">
-        <svg id="figB" viewBox="0 0 1200 490" role="img" aria-label="Inside VHD: players reach the game runtime and the web map; the plugin crosses into the data layer at three boundaries (telemetry, commands, map export); data-layer services reach the database through one boundary; the chat relay, assistant and web map each reach one outside service through an adapter.">
+        <svg id="figB" viewBox="0 0 1200 580" role="img" aria-label="Inside VHD: players reach the game runtime and the web map; the plugin crosses into the data layer at three boundaries (telemetry, commands, map export); data-layer services reach the database through one boundary; the chat relay, assistant and web map each reach one outside service through an adapter. At the foot, vhd runs the game runtime’s image once, in a one-off container, which returns its result to vhd and keeps an import’s backup in the world’s backups folder (B13).">
           <defs>
             <marker id="fb-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0 0 L10 5 L0 10 z"/></marker>
           </defs>
@@ -93,6 +93,7 @@
           <g class="e" data-k="e-b7"><path d="M846 142 H930" marker-end="url(#fb-arr)"/><text class="lab" x="872" y="134" text-anchor="middle">prompt</text></g>
           <g class="e dash" data-k="e-byo"><path d="M846 262 H930"/><text class="lab" x="888" y="254" text-anchor="middle">or BYO</text></g>
           <g class="e" data-k="e-b9"><path d="M846 410 H930" marker-end="url(#fb-arr)"/><text class="lab" x="872" y="402" text-anchor="middle">sign-in</text></g>
+          <g class="e" data-k="e-b13"><path d="M190 518 H330" marker-end="url(#fb-arr)"/><text class="lab" x="260" y="510" text-anchor="middle">runs</text><path d="M330 546 H190" marker-end="url(#fb-arr)"/><text class="lab" x="260" y="570" text-anchor="middle">result</text><path d="M570 530 H710" marker-end="url(#fb-arr)"/><text class="lab" x="640" y="514" text-anchor="middle">backup</text></g>
 
           <g class="n z-people" data-k="players"><rect x="20" y="50" width="170" height="46" rx="6"/><text class="t" x="34" y="70">Players</text><text class="s" x="34" y="87">game client · browser</text></g>
           <g class="n z-runtime" data-k="server"><rect x="244" y="50" width="212" height="46" rx="6"/><text class="t" x="258" y="70">Valheim dedicated server</text><text class="s" x="258" y="87">downloaded at first start</text></g>
@@ -108,6 +109,9 @@
           <g class="n z-external" data-k="chatsvc"><rect x="930" y="50" width="240" height="44" rx="6"/><text class="t" x="944" y="69">Chat service</text><text class="s" x="944" y="86">for example Discord</text></g>
           <g class="n z-external" data-k="llm"><rect x="930" y="120" width="240" height="44" rx="6"/><text class="t" x="944" y="139">LLM provider</text><text class="s" x="944" y="156">any, through an adapter</text></g>
           <g class="n z-external byo" data-k="byo"><rect x="930" y="240" width="240" height="44" rx="6"/><text class="t" x="944" y="259">Your own database</text><text class="s" x="944" y="276">BYO, same contract as B4</text></g>
+          <g class="n z-control" data-k="vhd"><rect x="20" y="500" width="170" height="60" rx="6"/><text class="t" x="34" y="524">vhd</text><text class="s" x="34" y="544">import · export, one-off</text></g>
+          <g class="n z-runtime" data-k="oneoff"><rect x="330" y="500" width="240" height="60" rx="6"/><text class="t" x="344" y="524">Game runtime image</text><text class="s" x="344" y="544">sandboxed, import or export</text></g>
+          <g class="n z-runtime" data-k="backups"><rect x="710" y="500" width="220" height="60" rx="6"/><text class="t" x="724" y="524">World’s backups</text><text class="s" x="724" y="544">folder in the install folder</text></g>
           <g class="n z-external" data-k="steam"><rect x="930" y="388" width="240" height="44" rx="6"/><text class="t" x="944" y="407">Steam</text><text class="s" x="944" y="424">sign-in (OpenID)</text></g>
 
           <g class="bd" data-k="b10"><rect x="-7" y="-7" width="14" height="14" transform="translate(217 73) rotate(45)"/><text x="217" y="76.5" text-anchor="middle">B10</text></g>
@@ -120,9 +124,11 @@
           <g class="bd" data-k="b8"><rect x="-7" y="-7" width="14" height="14" transform="translate(910 72) rotate(45)"/><text x="910" y="75.5" text-anchor="middle">B8</text></g>
           <g class="bd" data-k="b7"><rect x="-7" y="-7" width="14" height="14" transform="translate(910 142) rotate(45)"/><text x="910" y="145.5" text-anchor="middle">B7</text></g>
           <g class="bd" data-k="b9"><rect x="-7" y="-7" width="14" height="14" transform="translate(910 410) rotate(45)"/><text x="910" y="413.5" text-anchor="middle">B9</text></g>
+          <g class="bd" data-k="b13"><rect x="-7" y="-7" width="14" height="14" transform="translate(260 546) rotate(45)"/><text x="260" y="549.5" text-anchor="middle">B13</text></g>
+          <g class="bd" data-k="b13"><rect x="-7" y="-7" width="14" height="14" transform="translate(640 530) rotate(45)"/><text x="640" y="533.5" text-anchor="middle">B13</text></g>
         </svg>
       </div>
-      <figcaption>Wiring between data-layer services is left out, and so is B12, which stays inside one game runtime; the figure shows only where one part crosses into another. Select a diamond or a row below for its contract, its validator and what happens when it fails.</figcaption>
+      <figcaption>Wiring between data-layer services is left out, and so is B12, which stays inside one game runtime. B13 is drawn at the foot: vhd runs the game runtime’s image once, as a one-off container, to import or export a world’s save. The figure shows only where one part crosses into another. Select a diamond or a row below for its contract, its validator and what happens when it fails.</figcaption>
     </figure>
 
     <div class="lower">
@@ -145,7 +151,7 @@
       <table id="breg">
         <thead><tr><th>#</th><th>Boundary</th><th>Contract</th><th>On failure</th></tr></thead>
         <tbody>
-          <tr data-k="i0"><td>I0</td><td>Ingress</td><td>Manifest schema, secrets key list, control API</td><td>Reject whole; last good generation runs</td></tr>
+          <tr data-k="i0"><td>I0</td><td>Ingress</td><td>Manifest schema, secrets key list; the control API, or for an import or an export the CLI</td><td>Reject whole; last good generation runs</td></tr>
           <tr data-k="b1"><td>B1</td><td>Control plane → children</td><td>Generation schema</td><td>Child keeps its last good generation</td></tr>
           <tr data-k="b2"><td>B2</td><td>Plugin → intake</td><td>Event schema</td><td>Fail soft</td></tr>
           <tr data-k="b3"><td>B3</td><td>Broker ↔ plugin</td><td>Command verbs, limits, idempotency key</td><td>Fail closed</td></tr>
@@ -158,6 +164,7 @@
           <tr data-k="b10"><td>B10</td><td>Players → game runtime</td><td>Game protocol; chat commands parsed and rate-limited</td><td>Command refused and audited</td></tr>
           <tr data-k="b11"><td>B11</td><td>Players → web map</td><td>Web map API schemas (live players; worlds and their render geometry); identity from the session</td><td>Request rejected; live players answer 503 while the database cannot be read, the worlds and renders are still served</td></tr>
           <tr data-k="b12"><td>B12</td><td>Supervisor ↔ plugin</td><td>Plugin config schema, world status schema</td><td>The report counts as absent; world truth decides</td></tr>
+          <tr data-k="b13"><td>B13</td><td>Game runtime image → vhd, and into the backups</td><td>Backup record schema, import and export result schema</td><td>Output that breaks it, or none, counts as refused; an import cut short after it named its backup may have kept it</td></tr>
         </tbody>
       </table>
     </div>
@@ -188,8 +195,8 @@
   const archData = {
     i0: B('I0 · Ingress', [
       ['Crosses', 'manifest, secrets, operator actions'],
-      ['Contract', 'manifest schema (versioned), the closed secrets key list, the control API'],
-      ['Validated by', 'the control plane, before anything changes'],
+      ['Contract', 'manifest schema (versioned), the closed secrets key list; the control API, or for an import or an export the CLI, vhd'],
+      ['Validated by', 'the control plane, before anything changes; an import’s save by vhd, through the game runtime’s image, run sandboxed (B13)'],
       ['On failure', 'reject the whole input, say why and where, keep the last good generation running'],
       ['Owner', 'control plane'],
     ], 'The only way settings, secrets and operator actions enter VHD.'),
@@ -268,10 +275,20 @@
       ['On failure', 'the report counts as absent, and world truth decides what that means for the world'],
       ['Owner', 'game runtime'],
     ], 'The one crossing that world truth, and so every save, depends on.'),
+    b13: B('B13 · Game runtime image → vhd, and into the backups', [
+      ['Crosses', 'an import’s backup, into the world’s backups folder; an import’s or an export’s result, to vhd'],
+      ['Run', 'vhd runs the game runtime’s image once, as a one-off container: no network, no capability, a read-only root, bounded memory and processes; vhd stops it after 30 minutes'],
+      ['Contract', 'contracts/game-runtime.import-export.schema.json, one JSON line, the last the container prints; the backup’s record, contracts/game-runtime.backup.schema.json'],
+      ['Validated by', 'vhd, the result; the world’s runtime, the backup against its record before a restore; the one-off container, the same before an export'],
+      ['On failure', 'output that breaks the contract, or none, counts as refused; an import cut short after it named its backup may have kept it, and the world’s backups then list it'],
+    ], 'Where a save enters VHD for an import, and leaves it for an export.'),
     sm: N('People', 'Server manager', 'Operates an install through the control plane: writes the manifest, supplies secrets, takes operator actions.'),
     manifest: N('Ingress', 'Manifest', 'The one TOML file of settings, checked against its schema (G18). Safe to commit and share: it never holds secrets.'),
     secrets: N('Ingress', 'Secrets', 'Sensitive values kept apart from the manifest, such as world passwords and credentials for outside services. Key names come from a closed list; an unknown key is rejected.'),
-    actions: N('Ingress', 'Operator actions', 'One-off requests through the control API: import a world, back up now, read logs. Validated like the manifest.'),
+    actions: N('Ingress', 'Operator actions', 'One-off requests: restore a backup, read logs, import or export a world. A restore goes through the control API; an import and an export run through the CLI, vhd, not through the control API. Validated like the manifest.'),
+    vhd: N('Control plane', 'vhd', 'The CLI, run from the control plane’s image. An import and an export run the game runtime’s image through it; an import then writes its restore into the control plane’s state.'),
+    oneoff: N('Game runtime', 'Game runtime image', 'Run once by vhd as a one-off container, not as a game runtime: it validates an import’s save and keeps it as a backup, or copies an export’s backup out.'),
+    backups: N('Game runtime', 'World’s backups', 'A folder for each world in the install folder, which only its runtime and the one-off container mount.'),
     validate: N('Ingress', 'Validate', 'Checks the manifest against its schema and secrets against the key list, before anything changes.'),
     reject: N('Ingress', 'Reject', 'Reports what failed and where. Nothing is applied; the last good generation keeps running.'),
     reconcile: N('Control plane', 'Reconcile', 'Merges manifest, secrets and defaults into a new generation and reports what was set, what defaulted and what that implies.'),

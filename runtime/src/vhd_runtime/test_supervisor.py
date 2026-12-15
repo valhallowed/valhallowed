@@ -2100,6 +2100,31 @@ def test_a_restart_to_update_that_cannot_be_recorded_is_not_made(world: World) -
     assert not world.paths.update_record.with_suffix(".tmp").exists()
 
 
+def test_a_restart_to_update_whose_record_folder_cannot_be_synced_is_not_made(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The record is moved into place, but its folder's sync fails: the record may not hold, so no restart.
+    write_whole = backups.write_whole
+
+    def unsynced(path: Path, text: str, temporary: Path) -> None:
+        write_whole(path, text, temporary)
+        if path == world.paths.update_record:
+            raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(backups, "write_whole", unsynced)
+    world.generation(1)
+    world.public = NEWER
+    sup = world.supervisor()
+    world.plugin_running(10)
+    world.stop_at(1500, sup)
+
+    assert sup.run() == 0
+    assert world.time.now >= 1500
+    assert world.process.signals == [signal.SIGINT]
+    update = cast(dict[str, str], world.reports[-1]["update"])
+    assert update["failure"].startswith("cannot record a restart to update in the data volume")
+
+
 def test_a_record_that_could_not_be_written_is_tried_again_after_the_next_check(
     world: World, caplog: pytest.LogCaptureFixture
 ) -> None:

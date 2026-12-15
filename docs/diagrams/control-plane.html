@@ -10,6 +10,8 @@
   svg .msg.dash path { stroke-dasharray: 6 4; }
   svg .msg text { font-family: var(--font-mono); font-size: 11.5px; fill: var(--ink); }
   svg .msg .no { fill: var(--ink-muted); font-size: 10.5px; }
+  /* A label too wide for any gap between lifelines keeps them behind it, not through it. */
+  svg .msg .lbl { paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
   svg .msg.lit path { stroke: var(--hearth-ink); stroke-width: 2.4; }
   svg .msg.lit text { font-weight: 600; }
   svg .notebox { fill: color-mix(in srgb, var(--hearth) 10%, var(--panel)); stroke: var(--hearth-ink); stroke-dasharray: 3 3; }
@@ -86,22 +88,24 @@
     </div>
     <figure>
       <div class="frame">
-        <svg id="seq" viewBox="0 0 1200 520" role="img" aria-label="Sequence of messages between the server manager, the TUI or admin console, the control plane, the game runtime, the data layer and Steam for the selected scenario.">
+        <svg id="seq" viewBox="0 0 1200 520" role="img" aria-label="Sequence of messages between the server manager, a one-off container, the TUI, console or CLI, the control plane, the game runtime, the data layer and Steam for the selected scenario.">
           <defs>
             <marker id="fc-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0 0 L10 5 L0 10 z"/></marker>
           </defs>
-          <line class="life" x1="90" y1="64" x2="90" y2="506"/>
-          <line class="life" x1="290" y1="64" x2="290" y2="506"/>
-          <line class="life" x1="500" y1="64" x2="500" y2="506"/>
-          <line class="life" x1="720" y1="64" x2="720" y2="506"/>
-          <line class="life" x1="930" y1="64" x2="930" y2="506"/>
-          <line class="life" x1="1110" y1="64" x2="1110" y2="506"/>
-          <g class="n z-people" data-k="h-sm"><rect x="10" y="20" width="160" height="44" rx="6"/><text class="t" x="90" y="47" text-anchor="middle">Server manager</text></g>
-          <g class="n z-control" data-k="h-ui"><rect x="210" y="20" width="160" height="44" rx="6"/><text class="t" x="290" y="47" text-anchor="middle">TUI · admin console</text></g>
-          <g class="n z-control" data-k="h-cp"><rect x="420" y="20" width="160" height="44" rx="6"/><text class="t" x="500" y="47" text-anchor="middle">Control plane</text></g>
-          <g class="n z-runtime" data-k="h-gr"><rect x="640" y="20" width="160" height="44" rx="6"/><text class="t" x="720" y="47" text-anchor="middle">Game runtime</text></g>
-          <g class="n z-data" data-k="h-dl"><rect x="850" y="20" width="160" height="44" rx="6"/><text class="t" x="930" y="47" text-anchor="middle">Data layer</text></g>
-          <g class="n z-external" data-k="h-steam"><rect x="1040" y="20" width="140" height="44" rx="6"/><text class="t" x="1110" y="47" text-anchor="middle">Steam</text></g>
+          <line class="life" x1="72" y1="64" x2="72" y2="506"/>
+          <line class="life" x1="212" y1="64" x2="212" y2="506"/>
+          <line class="life" x1="352" y1="64" x2="352" y2="506"/>
+          <line class="life" x1="562" y1="64" x2="562" y2="506"/>
+          <line class="life" x1="770" y1="64" x2="770" y2="506"/>
+          <line class="life" x1="945" y1="64" x2="945" y2="506"/>
+          <line class="life" x1="1125" y1="64" x2="1125" y2="506"/>
+          <g class="n z-people" data-k="h-sm"><rect x="6" y="20" width="132" height="44" rx="6"/><text class="t" x="72" y="47" text-anchor="middle">Server manager</text></g>
+          <g class="n z-runtime" data-k="h-one"><rect x="146" y="20" width="132" height="44" rx="6"/><text class="t" x="212" y="47" text-anchor="middle">One-off container</text></g>
+          <g class="n z-control" data-k="h-ui"><rect x="286" y="20" width="132" height="44" rx="6"/><text class="t" x="352" y="47" text-anchor="middle">TUI · console · CLI</text></g>
+          <g class="n z-control" data-k="h-cp"><rect x="488" y="20" width="148" height="44" rx="6"/><text class="t" x="562" y="47" text-anchor="middle">Control plane</text></g>
+          <g class="n z-runtime" data-k="h-gr"><rect x="696" y="20" width="148" height="44" rx="6"/><text class="t" x="770" y="47" text-anchor="middle">Game runtime</text></g>
+          <g class="n z-data" data-k="h-dl"><rect x="871" y="20" width="148" height="44" rx="6"/><text class="t" x="945" y="47" text-anchor="middle">Data layer</text></g>
+          <g class="n z-external" data-k="h-steam"><rect x="1055" y="20" width="140" height="44" rx="6"/><text class="t" x="1125" y="47" text-anchor="middle">Steam</text></g>
           <g id="msgs"></g>
         </svg>
       </div>
@@ -140,7 +144,7 @@
   <span class="ba">✗</span> secrets line 4   unknown key <span class="ba">chat_relay.tokn</span>   <span class="mu">nearest:</span> chat_relay.token
 
 <span class="mu"> ─────────────────────────────────────────────────────────────────────────────────────────</span>
- <span class="key">[w]</span> worlds  <span class="key">[c]</span> changes  <span class="key">[b]</span> backups  <span class="key">[i]</span> import  <span class="key">[l]</span> logs  <span class="key">[r]</span> reload  <span class="key">[q]</span> quit</pre>
+ <span class="key">[w]</span> worlds  <span class="key">[c]</span> changes  <span class="key">[b]</span> backups  <span class="key">[l]</span> logs  <span class="key">[r]</span> reload  <span class="key">[q]</span> quit</pre>
     </div>
   </section>
 
@@ -271,7 +275,7 @@
 
 <script src="vhd.js"></script>
 <script>
-  const X = { sm: 90, ui: 290, cp: 500, gr: 720, dl: 930, steam: 1110 };
+  const X = { sm: 72, one: 212, ui: 352, cp: 562, gr: 770, dl: 945, steam: 1125 };
   const ROW0 = 100;
   const ROW = 42;
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -298,12 +302,12 @@
       { f: 'cp', t: 'ui', l: 'applied: generation 8', dash: true, d: 'The console lists what changed, and from which value.' }
     ] },
     addworld: { label: 'Add a world', cap: 'A new world is a new container. The running control plane holds no Docker socket, so the change waits for vhd apply on the host.', steps: [
-      { f: 'sm', t: 'cp', l: 'save manifest: world.Ashwake', d: 'A new table under world, with its own port.' },
+      { f: 'sm', t: 'cp', l: 'add world Ashwake', d: 'A new table under world, with its own port.' },
       { f: 'cp', t: 'cp', l: 'validate, reconcile: generation 11', d: 'Valid. A new world needs a new game runtime, which only Compose can create.' },
       { f: 'cp', t: 'ui', l: 'pending: run vhd apply', dash: true, d: 'Status names the change and the command that applies it.' },
       { f: 'sm', t: 'cp', l: 'vhd apply', d: 'Run on the host with the server manager’s own access to Docker. It renders the install’s compose file from generation 11.' },
       { f: 'cp', t: 'cp', l: 'write generation 11 + scoped secrets', d: 'Into the new world’s own directory first: Compose cannot mount a directory that is not there.' },
-      { note: 'Compose creates Ashwake; every other container stays untouched', a: 'cp', b: 'gr', d: 'Only containers whose definition changed are recreated. Meadowfold keeps running. The new runtime reads its generation and starts its world.' },
+      { note: 'Compose creates Ashwake; others untouched', a: 'cp', b: 'gr', d: 'Only containers whose definition changed are recreated. Meadowfold keeps running. The new runtime reads its generation and starts its world.' },
       { f: 'gr', t: 'cp', l: 'status: world loaded', dash: true, d: 'World truth for the new world. With no save under its name, the game creates a new world.' },
       { f: 'cp', t: 'ui', l: 'applied: generation 11', dash: true, d: 'The world list shows Ashwake and its object count.' }
     ] },
@@ -311,7 +315,7 @@
       { f: 'sm', t: 'cp', l: 'save secrets file', d: 'Example: a mistyped key, chat_relay.tokn.' },
       { f: 'cp', t: 'cp', l: 'validate: fails', d: 'The key is not on the closed list.' },
       { f: 'cp', t: 'ui', l: 'rejected: line 4, unknown key', dash: true, d: 'The error names the line and the nearest valid key.' },
-      { note: 'children untouched: generation 9 keeps running', a: 'gr', b: 'dl', d: 'Nothing is applied. No child ever sees a half-valid change.' }
+      { note: 'children untouched: generation 9 runs on', a: 'gr', b: 'dl', d: 'Nothing is applied. No child ever sees a half-valid change.' }
     ] },
     restart: { label: 'Restart with players online', cap: 'A change that needs a game-server restart is stored and held until the world is empty, unless the server manager confirms.', steps: [
       { f: 'sm', t: 'cp', l: 'save secrets file', d: 'Example: a new server password for one world.' },
@@ -326,19 +330,20 @@
     backup: { label: 'Backup', cap: 'A world backs itself up while it runs: no pause, and no player notices.', steps: [
       { f: 'gr', t: 'gr', l: 'game saves: _main.42.ok last', d: 'Every 30 minutes unless told otherwise. The game writes a save’s chunks, then its .db2 and .fwl2, and its completion marker last.' },
       { f: 'gr', t: 'gr', l: 'copy the newest complete save', d: 'Only the files that save names, none of which the game rewrites in place. If the next save removes one mid-copy, the copy starts again from the newest complete save.' },
-      { f: 'gr', t: 'gr', l: 'into backups/, keep 24 and 14 daily', d: 'A folder in the install folder for each world, which only that world mounts; the manifest can name another host path. By default a world keeps its newest 24 backups and the newest of each of 14 days, and removes the oldest first.' },
+      { f: 'gr', t: 'gr', l: 'into backups/, keep 24 and 14 daily', d: 'A folder in the install folder for each world, which only that world’s runtime and the one-off container of an import or an export mount; the manifest can name another host path. By default a world keeps its newest 24 backups and the newest of each of 14 days, and removes the oldest first.' },
       { note: 'also after every clean stop, and before a restore or an import', a: 'cp', b: 'dl', d: 'A world backs up the save it stops with, and the save an action is about to replace.' },
       { f: 'gr', t: 'cp', l: 'status: newest backup 12 minutes old', dash: true, d: 'Each world names its backups in its status, so the control plane mounts no world’s backups.' },
       { f: 'cp', t: 'ui', l: 'backups', dash: true, d: 'The world list shows each world’s newest backup and its age. A failed backup says why.' }
     ] },
-    import: { label: 'World import', cap: 'An import is kept as a backup of its world and restored like any other. The save it replaces is backed up first, and put back if the import fails to load.', steps: [
-      { f: 'sm', t: 'ui', l: 'vhd import Meadowfold <save>', d: 'The server manager puts a save in the install folder and names it through the CLI. A world that has never started loads it at its first start.' },
-      { f: 'ui', t: 'cp', l: 'operator action: import', d: 'Operator actions pass the same validation as the manifest.' },
-      { f: 'cp', t: 'cp', l: 'validate save: format, name, size, complete', d: 'Both save formats are recognised: the pre-1.0 single file and the 1.0+ chunked directory. A link, an oversized file or an incomplete save is refused, and the world is left as it was.' },
-      { f: 'cp', t: 'cp', l: 'keep it as a backup of Meadowfold', d: 'From here an import restores like any backup.' },
-      { f: 'gr', t: 'cp', l: 'status: 0 players', dash: true, d: 'Replacing a world waits for it to be empty, like a game-server restart, unless the server manager confirms.' },
-      { f: 'cp', t: 'gr', l: 'restore: the imported save', d: 'Carried in the world’s generation.' },
-      { f: 'gr', t: 'gr', l: 'hold, back up, validate, replace', d: 'The runtime stops the game with a save, which the stop backs up. At its next start, before the game launches, it keeps that save aside, checks the imported save again as the receiving side, and swaps it in.' },
+    import: { label: 'World import', cap: 'vhd checks the save in a one-off container of the game runtime’s image, which keeps it as a backup of its world; vhd then asks for its restore. The save it replaces is backed up first, and put back if the import fails to load.', steps: [
+      { f: 'sm', t: 'ui', l: 'vhd import', d: 'The server manager puts a 1.0+ save folder in a folder of the install folder and names that folder through the CLI: vhd import Meadowfold <folder>. An import does not go through the control API. A world that has never started loads it at its first start.' },
+      { f: 'ui', t: 'one', l: 'runs the image', d: 'vhd refuses a path that leaves the install folder, holds a link or is in the backups folder, and a save the image’s user cannot read. Then it runs the game runtime’s image once, with no network, no capability and a read-only root, the save read-only and only the world’s backups folder writable. It stops the container after 30 minutes.' },
+      { f: 'one', t: 'one', l: 'validate', d: 'Exactly one complete save, regular files only. A pre-1.0 save, a link, an incomplete or a second save, or one over 4 GiB is refused, and nothing is kept.' },
+      { f: 'one', t: 'one', l: 'keep backup', d: 'Copied into the world’s backups folder and named as a backup only once whole. From here an import restores like any backup.' },
+      { f: 'one', t: 'ui', l: 'result: done', dash: true, d: 'The last line of its output, which vhd checks against its contract (B13). Output that breaks it, or none, counts as refused, though an import cut short after it named its backup may have kept it.' },
+      { f: 'ui', t: 'cp', l: 'restore: the backup', d: 'vhd writes the same restore the control API’s restore writes into the control plane’s state, without waiting for the world’s runtime to report the backup.' },
+      { f: 'cp', t: 'gr', l: 'restore: the imported save', d: 'The running control plane carries it in the world’s generation at its next pass. A world with no container yet gets it in its first generation.' },
+      { f: 'gr', t: 'gr', l: 'wait, hold, back up, validate, replace', d: 'The runtime waits for an empty world, unless vhd apply --disconnect-players confirms it. It stops the game with a save, which the stop backs up. At its next start, before the game launches, it keeps that save aside, checks the imported save again as the receiving side, and swaps it in.' },
       { f: 'gr', t: 'cp', l: 'status: world loaded', dash: true, d: 'World truth judges the load against the backup’s object count. If it loads empty, the runtime puts back the save it set aside, and status says why.' },
       { f: 'cp', t: 'ui', l: 'imported', dash: true, d: 'The world list shows the world and its object count.' }
     ] },
@@ -357,7 +362,7 @@
       { cross: 'cp', l: 'control plane stops', d: 'For any reason: a crash, or an upgrade of the control plane itself.' },
       { f: 'gr', t: 'dl', l: 'telemetry continues', d: 'Children keep running on their last good generation.' },
       { f: 'dl', t: 'gr', l: 'commands continue', d: 'Players notice nothing; the broker and the plugin keep working.' },
-      { note: 'no changes and no status until it returns', a: 'sm', b: 'ui', d: 'The TUI and console cannot connect, and manifest changes wait.' },
+      { note: 'no changes or status until it returns', a: 'sm', b: 'ui', d: 'The TUI and console cannot connect, and manifest changes wait.' },
       { f: 'cp', t: 'cp', l: 'restart, rebuild status', d: 'On return it rebuilds status from the children and resumes.' }
     ] }
   };
@@ -369,14 +374,33 @@
     return node;
   }
 
+  // Centres a message's label in the gap between lifelines nearest its middle that holds it, so no
+  // lifeline runs through the text; a label too wide for any gap stays in the middle, over a halo.
+  function clearOfLifelines(label, x1, x2) {
+    const lifelines = Object.values(X).sort((a, b) => a - b);
+    const lo = Math.min(x1, x2);
+    const hi = Math.max(x1, x2);
+    const middle = (lo + hi) / 2;
+    const width = label.getBBox().width + 8;
+    if (!lifelines.some((x) => Math.abs(x - middle) < width / 2)) return;
+    const edges = [lo, ...lifelines.filter((x) => x > lo && x < hi), hi];
+    const centres = edges.slice(1)
+      .map((end, i) => ({ c: (edges[i] + end) / 2, room: end - edges[i] }))
+      .filter((gap) => gap.room >= width)
+      .sort((a, b) => Math.abs(a.c - middle) - Math.abs(b.c - middle));
+    if (centres.length) label.setAttribute('x', centres[0].c);
+  }
+
   function drawScenario(key) {
     const g = document.getElementById('msgs');
     g.replaceChildren();
     scenarios[key].steps.forEach((s, i) => {
       const y = ROW0 + i * ROW;
       const m = el('g', { class: 'msg' + (s.dash ? ' dash' : ''), 'data-k': 'm' + i });
+      g.appendChild(m);
       if (s.note) {
-        const x1 = X[s.a] - 80;
+        // Clear of the step numbers at the left edge.
+        const x1 = Math.max(28, X[s.a] - 80);
         const x2 = X[s.b] + 80;
         m.appendChild(el('rect', { class: 'notebox', x: x1, y: y - 15, width: x2 - x1, height: 24, rx: 4 }));
         m.appendChild(el('text', { x: (x1 + x2) / 2, y: y + 2, 'text-anchor': 'middle' }, s.note));
@@ -387,16 +411,17 @@
       } else if (s.f === s.t) {
         const x = X[s.f];
         m.appendChild(el('path', { d: `M${x} ${y - 8} H${x + 34} V${y + 8} H${x + 2}`, 'marker-end': 'url(#fc-arr)' }));
-        m.appendChild(el('text', { x: x + 42, y: y + 4 }, s.l));
+        m.appendChild(el('text', { class: 'lbl', x: x + 42, y: y + 4 }, s.l));
       } else {
         const x1 = X[s.f];
         const x2 = X[s.t];
         const dir = x2 > x1 ? 1 : -1;
         m.appendChild(el('path', { d: `M${x1} ${y} H${x2 - dir * 2}`, 'marker-end': 'url(#fc-arr)' }));
-        m.appendChild(el('text', { x: (x1 + x2) / 2, y: y - 7, 'text-anchor': 'middle' }, s.l));
+        const label = el('text', { class: 'lbl', x: (x1 + x2) / 2, y: y - 7, 'text-anchor': 'middle' }, s.l);
+        m.appendChild(label);
+        clearOfLifelines(label, x1, x2);
       }
       m.appendChild(el('text', { class: 'no', x: 14, y: y + 4 }, String(i + 1)));
-      g.appendChild(m);
     });
     document.getElementById('seqcap').textContent = scenarios[key].cap;
   }

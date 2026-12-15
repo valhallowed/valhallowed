@@ -23,6 +23,7 @@ Every function here may block on the backups folder's disk, so the supervisor ru
 loop, through tend.
 """
 
+import contextlib
 import errno
 import fcntl
 import hashlib
@@ -344,13 +345,7 @@ def name_backup(
 def _write_record(folder: Path, record: dict[str, object]) -> None:
     """Write the record whole and synced, replacing an earlier one, before its folder takes a
     backup's name."""
-    temporary = folder / f".{RECORD}.tmp"
-    with temporary.open("w") as writer:
-        writer.write(json.dumps(record, indent=2) + "\n")
-        writer.flush()
-        os.fsync(writer.fileno())
-    temporary.replace(folder / RECORD)
-    sync(folder)
+    write_whole(folder / RECORD, json.dumps(record, indent=2) + "\n", folder / f".{RECORD}.tmp")
 
 
 def name_time(backups: Path, now: datetime) -> datetime:
@@ -449,6 +444,23 @@ def sync(directory: Path) -> None:
             raise
     finally:
         os.close(descriptor)
+
+
+def write_whole(path: Path, text: str, temporary: Path) -> None:
+    """Write a record whole to temporary, which sits in path's folder, and sync it; move it into place
+    and sync the folder, so a reader never sees half a record and the record holds once this returns.
+    A failure before the move removes the temporary file."""
+    try:
+        with temporary.open("w") as writer:
+            writer.write(text)
+            writer.flush()
+            os.fsync(writer.fileno())
+        temporary.replace(path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+        raise
+    sync(path.parent)
 
 
 def taken(name: str) -> datetime:

@@ -596,11 +596,10 @@ class Supervisor:
         self._record_again = False
         try:
             record.parent.mkdir(parents=True, exist_ok=True)
-            temporary.write_text(json.dumps({"build": wanted, "attempts": attempts, "at": now.strftime(RECORD_TIME)}))
-            temporary.replace(record)
+            backups.write_whole(
+                record, json.dumps({"build": wanted, "attempts": attempts, "at": now.strftime(RECORD_TIME)}), temporary
+            )
         except OSError as error:
-            with contextlib.suppress(OSError):
-                temporary.unlink(missing_ok=True)
             self._unrecorded = (
                 "cannot record a restart to update in the data volume, so the world restarts to update only once one "
                 f"can be, tried again after each check: {error.strerror or error}"
@@ -677,13 +676,8 @@ class Supervisor:
             return
         record = self.paths.last_objects
         record.parent.mkdir(parents=True, exist_ok=True)
-        temporary = record.with_suffix(".tmp")
-        # Synced: a swap back relies on the count it puts back.
-        with temporary.open("w") as writer:
-            writer.write(json.dumps({"world": world, "objects": objects}))
-            writer.flush()
-            os.fsync(writer.fileno())
-        temporary.replace(record)
+        # Synced, folder included: a swap back relies on the count it puts back.
+        backups.write_whole(record, json.dumps({"world": world, "objects": objects}), record.with_suffix(".tmp"))
         self._remembered = objects
 
     def _shut_down(
