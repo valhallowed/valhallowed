@@ -16,7 +16,7 @@ from vhd_control.manifest import Limits
 
 MEMINFO = Path("/proc/meminfo")
 # What a world's backups folder must keep free: a runtime takes no backup that would leave less
-# (runtime/src/vhd_runtime/backups.py, RESERVE), so below it that world's backups have stopped.
+# (runtime/src/vhd_runtime/backups.py, RESERVE, which a test holds this equal to), so below it that world's backups have stopped.
 BACKUPS_MIN_FREE_B = 1 << 30
 # What a world's data volume must keep free: a restore stages its backup there and is refused when it
 # would leave less (runtime/src/vhd_runtime/restore.py, stage), so below it no restore can run.

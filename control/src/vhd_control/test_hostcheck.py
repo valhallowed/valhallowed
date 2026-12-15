@@ -1,9 +1,11 @@
+import ast
 import os
 from pathlib import Path
 
 from vhd_control import hostcheck
 from vhd_control.hostcheck import BACKUPS_MIN_FREE_B, DATA_MIN_FREE_B, Reading, disk_shortfalls, shortfalls
 from vhd_control.manifest import Limits
+from vhd_control.test_daemon import REPO
 
 GIB = 2**30
 ROOMY = Reading(memory_b=16 * GIB, cpus=4)
@@ -80,3 +82,32 @@ def test_a_world_with_no_report_or_no_reading_of_a_disk_has_no_entry_for_it() ->
     assert disk_shortfalls(reports) == [
         {"kind": "disk", "world": "Dunmere", "holds": "data", "asked": DATA_MIN_FREE_B, "has": 0}
     ]
+
+
+def _runtime_reserve() -> int:
+    """The runtime's RESERVE, read from its source without importing it: a number, or 1 << n."""
+    tree = ast.parse((REPO / "runtime/src/vhd_runtime/backups.py").read_text())
+    values = [
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and [target.id for target in node.targets if isinstance(target, ast.Name)] == ["RESERVE"]
+    ]
+    assert len(values) == 1, "backups.py must assign RESERVE once, at its top level"
+    value = values[0]
+    if isinstance(value, ast.Constant) and type(value.value) is int:
+        return value.value
+    if (
+        isinstance(value, ast.BinOp)
+        and isinstance(value.op, ast.LShift)
+        and isinstance(value.left, ast.Constant)
+        and isinstance(value.right, ast.Constant)
+        and type(value.left.value) is int
+        and type(value.right.value) is int
+    ):
+        return value.left.value << value.right.value
+    raise AssertionError("RESERVE is neither a number nor `n << m`: teach this test its new shape")
+
+
+def test_the_backups_threshold_is_the_runtimes_reserve() -> None:
+    assert BACKUPS_MIN_FREE_B == _runtime_reserve()
