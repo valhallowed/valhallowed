@@ -9,7 +9,7 @@ RUN mkdir -p /etc/postgresql-common/createcluster.d \
  && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/vhd.conf \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
-      postgresql-17=17.11-0+deb13u1 \
+      postgresql-17=17.12-0+deb13u1 \
       python3=3.13.5-1 \
       python3-jsonschema=4.19.2-6 \
       python3-psycopg=3.2.6-1 \
