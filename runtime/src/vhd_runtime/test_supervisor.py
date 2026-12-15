@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any, TypeVar, cast
 from urllib.error import URLError
@@ -1460,6 +1461,31 @@ def test_the_stop_for_a_restore_keeps_the_backup_it_asks_for(world: World) -> No
     assert again.run() == 0
     assert world.save_number() == 3 and world.restores()[-1] == "done"
     assert world.backed_up()[-1] == 3
+
+
+def test_a_restore_that_waits_for_an_empty_world_keeps_its_backup_while_newer_ones_take_its_place(world: World) -> None:
+    world.game_saves(5)
+    name = world.backup_of(3)
+    world.generation(1, keep=3, keep_daily=0, every_s=300)
+    sup = world.supervisor()
+    online = [2]
+    world.plugin_running(105, players=lambda: online[0])
+    # What the control plane hands ahead of a change that waits: the same settings, and the restore.
+    world.time.at(60, lambda: world.generation(2, keep=3, keep_daily=0, every_s=300, restore=name))
+    for when, number in ((400, 6), (800, 7), (1200, 8)):
+        world.time.at(when, partial(world.game_saves, number))
+    world.time.at(1600, partial(online.__setitem__, 0, 0))
+    world.stop_at(2000, sup)
+    assert sup.run() == 0
+    # Three kept would have pruned save 3 once the backups of saves 6 and 7 were taken.
+    assert 3 in world.backed_up()
+
+    world.process = FakeProcess()
+    again = world.supervisor()
+    world.plugin_running(103, start=int(world.time.now) + 30)
+    world.stop_at(world.time.now + 60, again)
+    assert again.run() == 0
+    assert world.save_number() == 3 and world.restores()[-1] == "done"
 
 
 def test_a_restored_save_that_ends_the_game_as_it_loads_is_swapped_back(world: World) -> None:
