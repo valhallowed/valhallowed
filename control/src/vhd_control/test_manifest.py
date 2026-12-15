@@ -70,6 +70,7 @@ def test_a_world_takes_the_most_and_the_least_the_schema_states(tmp_path: Path) 
     ]
 
 
+# The schema cannot express the memory range, so it has no invalid example; the control plane enforces it.
 @pytest.mark.parametrize(
     ("memory", "refusal"),
     [

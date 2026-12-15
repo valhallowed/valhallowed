@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import shutil
 import threading
 from pathlib import Path
@@ -9,7 +8,7 @@ import pytest
 
 from vhd_control.daemon import WAITS_FOR_APPLY, WAITS_FOR_EMPTY, ActionRefused, Daemon
 from vhd_control.hostcheck import Reading
-from vhd_control.manifest import Limits, load
+from vhd_control.manifest import Limits, load, parse_memory
 from vhd_control.naming import child_id
 from vhd_control.reconcile import reconcile
 from vhd_control.schemas import Schemas
@@ -21,12 +20,10 @@ SCHEMAS = Schemas(REPO)
 MEADOWFOLD = child_id("Meadowfold")
 ASHWAKE = child_id("Ashwake")
 _LIMIT_KEYS = SCHEMAS.document("schema/manifest.schema.json")["$defs"]["world"]["properties"]
-_MEMORY = re.fullmatch(r"([0-9]+)(MiB|GiB)", _LIMIT_KEYS["memory"]["default"])
+_MEMORY = parse_memory(_LIMIT_KEYS["memory"]["default"])
 assert _MEMORY is not None
 # The manifest schema's defaults, which no test names: each reads them from the schema's own default.
-DEFAULT_LIMITS = Limits(
-    memory_b=int(_MEMORY[1]) * {"MiB": 2**20, "GiB": 2**30}[_MEMORY[2]], cpus=_LIMIT_KEYS["cpus"]["default"]
-)
+DEFAULT_LIMITS = Limits(memory_b=_MEMORY, cpus=_LIMIT_KEYS["cpus"]["default"])
 TWO_WORLDS = "schema = 1\n\n[world.Meadowfold]\nport = 2456\n\n[world.Ashwake]\nport = 2459\n"
 
 

@@ -142,12 +142,17 @@ def _seconds(schema: Mapping[str, Any], table: str, key: str, text: str) -> int:
     return seconds
 
 
+def parse_memory(text: str) -> int | None:
+    """A memory as the manifest writes it, such as 6GiB, in bytes; None for text that is no memory."""
+    match = re.fullmatch(r"([0-9]+)(MiB|GiB)", text)
+    return None if match is None else int(match[1]) * _UNIT_B[match[2]]
+
+
 def _bytes(world: str, spec: Mapping[str, Any], text: str) -> int:
     """A memory the schema has matched, in bytes, held to the range its x-bytes states."""
-    match = re.fullmatch(r"([0-9]+)(MiB|GiB)", text)
-    if match is None:
+    size = parse_memory(text)
+    if size is None:
         raise InvalidSettings(f"{MANIFEST_TOML} at world/{world}/memory: {text!r} is no memory")
-    size = int(match[1]) * _UNIT_B[match[2]]
     bounds = cast(dict[str, int], spec["x-bytes"])
     if not bounds["minimum"] <= size <= bounds["maximum"]:
         raise InvalidSettings(
