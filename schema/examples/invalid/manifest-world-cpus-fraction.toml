@@ -1,0 +1,5 @@
+# expect: is not of type 'integer'
+schema = 1
+
+[world.Meadowfold]
+cpus = 1.5
