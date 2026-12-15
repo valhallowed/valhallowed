@@ -224,7 +224,7 @@
                 </tbody>
               </table>
             </div>
-            <p class="note">Every value is either a default or the server manager's override; ports, addresses and resources included. Of these settings, only <code>world.&lt;name&gt;.port</code> and <code>world.&lt;name&gt;.password</code> are in schema v1; the other names and values are illustrative, and the resource defaults await a measurement under load (O13).</p>
+            <p class="note">Every value is either a default or the server manager's override; ports, addresses and resources included. Of these settings, only <code>world.&lt;name&gt;.port</code> and <code>world.&lt;name&gt;.password</code> are in schema v1; the other names and values are illustrative, and the resource defaults await a measurement under load (G20).</p>
           </div>
           <div data-panel="changes" hidden>
             <div class="c-main" style="padding:0">
@@ -264,7 +264,7 @@
       <li>Open the admin console beyond loopback unless the manifest says so.</li>
       <li>Hold player data. Players and their records belong to the data layer.</li>
     </ul>
-    <p class="note">Ground rules behind this page: G13 Compose owns the containers, so a change to them waits for <code>vhd apply</code>; G15 many worlds per install; G18 the manifest format. Open: O13 default resources per world.</p>
+    <p class="note">Ground rules behind this page: G13 Compose owns the containers, so a change to them waits for <code>vhd apply</code>; G15 many worlds per install; G18 the manifest format; G20 each world's resources are fixed defaults.</p>
   </section>
 
   <footer>
