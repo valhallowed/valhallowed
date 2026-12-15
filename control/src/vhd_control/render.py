@@ -82,6 +82,9 @@ def render(generation: Generation, host: Host) -> dict[str, object]:
             **LOGGING,
             "networks": [layout.INSTALL_NETWORK],
             "ports": [f"{first}-{last}:{first}-{last}/udp"],
+            # The world's own limits; the data layer's containers have none.
+            "mem_limit": generation.limits[cid].memory_b,
+            "cpus": generation.limits[cid].cpus,
             "volumes": [
                 {
                     **generations,

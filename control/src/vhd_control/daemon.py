@@ -7,7 +7,8 @@ What a runtime may have depends on what the change costs it (Change cost):
   names from pruning, and itself makes it wait for an empty world, unless vhd apply
   --disconnect-players confirms it;
 - anything else restarts its game, so it waits while players may be online (an empty world);
-- a new world, a new port or a new backups folder changes its container, so it waits for vhd apply.
+- a new world, a new port, a new backups folder or new resource limits changes its container, so it
+  waits for vhd apply.
 A data-layer service takes every generation at once: it faces no players, and adopts its
 documents in place. Only a service whose container vhd apply has not created as the generation
 needs it waits for it: one with no container yet, one published on another host port (the web
@@ -149,8 +150,7 @@ class Daemon:
                 del state.restores[cid]
                 changed = True
             changed = changed or generation is not state.generation
-            folder = generation.backups
-            waiting = {cid: self._waits_for(state, cid, c, folder) for cid, c in generation.children.items()}
+            waiting = {cid: self._waits_for(state, cid, c, generation) for cid, c in generation.children.items()}
             generation, early = self._hand_early(state, generation, waiting)
             changed = changed or early
             pending: dict[str, tuple[int, str]] = {}
@@ -302,12 +302,14 @@ class Daemon:
             _log.info("restore %s finished; the generation drops it", state.restores.pop(cid).id)
         return bool(finished)
 
-    def _waits_for(self, state: State, child_id: str, child: Child, backups: str) -> str | None:
+    def _waits_for(self, state: State, child_id: str, child: Child, generation: Generation) -> str | None:
         handed = state.handed.get(child_id)
         if (
             state.applied is None
             or state.applied.get(child_id) != child.port
-            or state.backups_applied != backups
+            or state.backups_applied != generation.backups
+            or state.limits_applied is None
+            or state.limits_applied.get(child_id) != generation.limits[child_id]
             or handed is None
         ):
             return WAITS_FOR_APPLY

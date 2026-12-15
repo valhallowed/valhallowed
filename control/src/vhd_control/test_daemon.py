@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import threading
 from pathlib import Path
@@ -7,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from vhd_control.daemon import WAITS_FOR_APPLY, WAITS_FOR_EMPTY, ActionRefused, Daemon
-from vhd_control.manifest import load
+from vhd_control.manifest import Limits, load
 from vhd_control.naming import child_id
 from vhd_control.reconcile import reconcile
 from vhd_control.schemas import Schemas
@@ -18,6 +19,13 @@ REPO = Path(__file__).resolve().parents[3]
 SCHEMAS = Schemas(REPO)
 MEADOWFOLD = child_id("Meadowfold")
 ASHWAKE = child_id("Ashwake")
+_LIMIT_KEYS = SCHEMAS.document("schema/manifest.schema.json")["$defs"]["world"]["properties"]
+_MEMORY = re.fullmatch(r"([0-9]+)(MiB|GiB)", _LIMIT_KEYS["memory"]["default"])
+assert _MEMORY is not None
+# The manifest schema's defaults, which no test names: each reads them from the schema's own default.
+DEFAULT_LIMITS = Limits(
+    memory_b=int(_MEMORY[1]) * {"MiB": 2**20, "GiB": 2**30}[_MEMORY[2]], cpus=_LIMIT_KEYS["cpus"]["default"]
+)
 TWO_WORLDS = "schema = 1\n\n[world.Meadowfold]\nport = 2456\n\n[world.Ashwake]\nport = 2459\n"
 
 
@@ -61,6 +69,7 @@ class Install:
             state.generation = generation
             state.applied = {cid: child.port for cid, child in generation.children.items()}
             state.backups_applied = generation.backups
+            state.limits_applied = dict(generation.limits)
             self.store.save(state)
 
     def pending(self, world: str) -> dict[str, object] | None:
@@ -141,6 +150,40 @@ def test_a_new_port_waits_for_vhd_apply(install: Install) -> None:
     install.daemon.step()
     assert install.handed(MEADOWFOLD) == (1, None)
     assert install.pending("Meadowfold") == {"generation": 2, "waits_for": WAITS_FOR_APPLY}
+
+
+@pytest.mark.parametrize("change", ['memory = "8GiB"', "cpus = 3"])
+def test_a_new_resource_limit_waits_for_vhd_apply_for_its_world_alone(install: Install, change: str) -> None:
+    install.players("Meadowfold", 0)
+    install.players("Ashwake", 0)
+    install.write(TWO_WORLDS.replace("port = 2456", f"port = 2456\n{change}"))
+    install.daemon.step()
+    assert install.handed(MEADOWFOLD) == (1, None)
+    assert install.pending("Meadowfold") == {"generation": 2, "waits_for": WAITS_FOR_APPLY}
+    assert install.pending("Ashwake") is None
+    assert install.handed(ASHWAKE) == (2, None)
+
+    install.apply()
+    install.daemon.step()
+    assert install.pending("Meadowfold") is None
+    assert install.handed(MEADOWFOLD) == (2, None)
+
+
+def test_a_resource_limit_waits_for_vhd_apply_even_with_players_online(install: Install) -> None:
+    install.players("Meadowfold", 2)
+    install.write(TWO_WORLDS.replace("port = 2456", 'port = 2456\nmemory = "8GiB"'))
+    install.daemon.step()
+    assert install.pending("Meadowfold") == {"generation": 2, "waits_for": WAITS_FOR_APPLY}
+
+
+def test_an_install_applied_before_limits_waits_for_vhd_apply_for_every_world(install: Install) -> None:
+    with install.store.locked():
+        state = install.store.load()
+        state.limits_applied = None
+        install.store.save(state)
+    install.daemon.step()
+    assert install.pending("Meadowfold") == {"generation": 1, "waits_for": WAITS_FOR_APPLY}
+    assert install.pending("Ashwake") == {"generation": 1, "waits_for": WAITS_FOR_APPLY}
 
 
 def test_a_backups_change_reaches_a_world_with_players_online(install: Install) -> None:

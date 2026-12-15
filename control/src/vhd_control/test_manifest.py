@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from vhd_control.manifest import Backups, InvalidSettings, Settings, Updates, World, load
-from vhd_control.test_daemon import REPO, SCHEMAS
+from vhd_control.manifest import Backups, InvalidSettings, Limits, Settings, Updates, World, load
+from vhd_control.test_daemon import DEFAULT_LIMITS, REPO, SCHEMAS
 from vhd_control.test_reconcile import BACKUPS, UPDATES
 
 EXAMPLES = REPO / "schema" / "examples"
@@ -20,7 +20,7 @@ def install(tmp_path: Path, manifest: str, secrets: str | None = None) -> Path:
 def test_one_world_takes_every_default_from_the_schema(tmp_path: Path) -> None:
     settings = load(install(tmp_path, "valid/manifest-one-world.toml"), SCHEMAS)
     assert settings == Settings(
-        worlds=(World("Meadowfold", 2456, None),), web_map_port=8456, backups=BACKUPS, updates=UPDATES
+        worlds=(World("Meadowfold", 2456, None, DEFAULT_LIMITS),), web_map_port=8456, backups=BACKUPS, updates=UPDATES
     )
 
 
@@ -43,9 +43,54 @@ def test_a_duration_outside_its_range_is_refused(tmp_path: Path, table: str, val
         load(tmp_path, SCHEMAS)
 
 
+def test_a_world_takes_its_own_limits_and_another_the_defaults(tmp_path: Path) -> None:
+    (tmp_path / "manifest.toml").write_text(
+        'schema = 1\n\n[world.Meadowfold]\nport = 2456\nmemory = "8GiB"\ncpus = 3\n\n'
+        '[world.Ashwake]\nport = 2459\nmemory = "3072MiB"\n'
+    )
+    limits = {world.name: world.limits for world in load(tmp_path, SCHEMAS).worlds}
+    assert limits == {
+        "Meadowfold": Limits(memory_b=8 * 2**30, cpus=3),
+        "Ashwake": Limits(memory_b=3 * 2**30, cpus=DEFAULT_LIMITS.cpus),
+    }
+
+
+def test_a_world_takes_the_most_and_the_least_the_schema_states(tmp_path: Path) -> None:
+    settings = load(install(tmp_path, "valid/manifest-world-limits.toml"), SCHEMAS)
+    assert [world.limits for world in settings.worlds] == [
+        Limits(memory_b=3 * 2**30, cpus=1),
+        Limits(memory_b=1024 * 2**30, cpus=64),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("memory", "refusal"),
+    [
+        ("2048MiB", r"'2048MiB' is outside 3GiB to 1024GiB"),
+        ("2GiB", r"'2GiB' is outside 3GiB to 1024GiB"),
+        ("1025GiB", r"'1025GiB' is outside 3GiB to 1024GiB"),
+        ("2000000MiB", r"'2000000MiB' is outside 3GiB to 1024GiB"),
+    ],
+)
+def test_a_memory_outside_its_range_is_refused_whole(tmp_path: Path, memory: str, refusal: str) -> None:
+    (tmp_path / "manifest.toml").write_text(
+        "schema = 1\n\n[world.Meadowfold]\nport = 2456\ncpus = 3\n\n"
+        f'[world.Ashwake]\nport = 2459\nmemory = "{memory}"\n'
+    )
+    with pytest.raises(InvalidSettings, match=rf"^manifest\.toml at world/Ashwake/memory: {refusal}$"):
+        load(tmp_path, SCHEMAS)
+
+
+@pytest.mark.parametrize("line", ["cpus = 0", "cpus = 65", "cpus = 1.5", 'memory = "6GB"'])
+def test_a_limit_the_schema_refuses_is_refused_whole(tmp_path: Path, line: str) -> None:
+    (tmp_path / "manifest.toml").write_text(f"schema = 1\n\n[world.Meadowfold]\n{line}\n")
+    with pytest.raises(InvalidSettings, match=r"^manifest\.toml at world/Meadowfold/(cpus|memory): "):
+        load(tmp_path, SCHEMAS)
+
+
 def test_secrets_reach_their_world(tmp_path: Path) -> None:
     settings = load(install(tmp_path, "valid/manifest-one-world.toml", "valid/secrets-one-world.toml"), SCHEMAS)
-    assert settings.worlds == (World("Meadowfold", 2456, "hearth-and-horn"),)
+    assert settings.worlds == (World("Meadowfold", 2456, "hearth-and-horn", DEFAULT_LIMITS),)
 
 
 def test_worlds_sort_by_name(tmp_path: Path) -> None:
