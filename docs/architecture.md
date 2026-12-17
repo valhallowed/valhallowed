@@ -43,7 +43,7 @@ open decision names it.
 | G17 | **One repo, one version, one CI.** Every component lives in `valhallowed/valhallowed` and ships in the same release. | Cross-component changes land together, and one version describes a release. Settled from O5. |
 | G18 | **The manifest and the secrets file are TOML 1.0,** each checked against a versioned JSON Schema in [`schema/`](../schema/). Each file declares its schema version. A renamed key migrates automatically or fails with a message that names the new key. | TOML has one specification, explicit types and no meaningful indentation, so a value means what it looks like. JSON Schema is language-neutral: editors, the control plane and the settings reference read the same file. Settled from O6. |
 | G19 | **Languages:** Python for the control plane, the data layer and the game runtime's supervisor; TypeScript for the web map and the admin console's front end; C# for the plugin. | One backend language, so the generation's producer and its consumers share a toolchain and its tests. The game fixes the plugin's language. Settled from O11. |
-| G20 | **Each world's resources are fixed defaults:** its memory and CPU limits, set from a measurement of a game server under player load, each changed in the manifest (G9). The host check warns when the host has less than the install asks for. | A default sized from the host at first start would tie an install's limits to the machine it first ran on, and move them when it moves. A fixed default is the same on every host, and the host check says when a host falls short. Settled from O13. |
+| G20 | **Each world's resources are fixed defaults:** its memory and CPU limits, set from game servers' measured memory and CPU at rest and the limits they were played under without being killed for memory (§ Game facts), each changed in the manifest (G9). The host check warns when the host has less than the install asks for. | A default sized from the host at first start would tie an install's limits to the machine it first ran on, and move them when it moves. A fixed default is the same on every host, and the host check says when a host falls short. Settled from O13. |
 
 ## The model
 
@@ -100,8 +100,10 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   schema states. They are limits on the world's container, so a change costs a
   game-server restart and waits as a pending change until `vhd apply` (G13), as
   a port change does. The memory limit also bounds swap (`memswap_limit` equals
-  it), so a world over it is killed, not swapped. The data layer's containers
-  have no limits.
+  it), so a world over it is killed, not swapped. The defaults, 6GiB and 2
+  CPUs, are the limits game servers were played under; 6GiB leaves about 2 GiB
+  over the most a game server held at rest and the most it swapped, added
+  together (§ Game facts, G20). The data layer's containers have no limits.
 - **Change cost.** Every setting is classed as live, service restart or
   game-server restart. A change that needs a game-server restart waits as
   pending while players are online, unless the server manager applies it now
