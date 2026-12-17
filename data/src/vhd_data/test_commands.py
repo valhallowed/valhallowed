@@ -1,9 +1,10 @@
 """The recorded command sessions (commands/*.json): synthesized exchanges between a world's plugin
 and the broker (B3), acceptance material for the broker and the plugin's executor. Each file holds
 the messages in the order and at the offset in seconds from the session's start that they were
-sent, and the audit each command should end with. A message marked "invalid" breaks its contract
-on purpose, which is what the receiver must refuse; one marked "lost" never arrives. These tests
-need no database."""
+sent, and the audit each command should end with. Every player id is below the first real Steam
+account id (76561197960265728), so no material can ever carry a real account. A message marked
+"invalid" breaks its contract on purpose, which is what the receiver must refuse; one marked "lost"
+never arrives. These tests need no database."""
 
 import json
 import re
@@ -33,7 +34,12 @@ DIRECTION = {
     "broker.commands": "from-broker",
     "broker.outcome": "to-broker",
 }
-EXPIRED = "expired"  # a state only the broker records, so no contract names it
+FIRST_REAL_ACCOUNT = 76561197960265728
+# States only the broker records, so no contract names them: a command never handed over before
+# its expiry, and one handed over that has no outcome yet. No session shows the second.
+EXPIRED = "expired"
+HANDED = "handed"
+TIME = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$")
 
 
 @dataclass(frozen=True)
@@ -60,6 +66,7 @@ class Recorded:
 
 
 def _time(value: str) -> datetime:
+    assert TIME.fullmatch(value), value
     return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
 
 
@@ -152,14 +159,15 @@ def test_the_keys_are_never_reused_and_the_players_are_synthetic() -> None:
     ]
     assert players
     assert all(re.fullmatch(PLAYER_ID, player) for player in players)
+    assert all(int(player.removeprefix("Steam_")) < FIRST_REAL_ACCOUNT for player in players)
 
 
 @EACH
 def test_the_audit_names_only_states_and_reasons_the_contracts_define(recorded: Recorded) -> None:
     assert recorded.audit
     for entry in recorded.audit:
-        assert entry["state"] in {*OUTCOMES, EXPIRED}
-        if entry["state"] == "ran":
+        assert entry["state"] in {*OUTCOMES, EXPIRED, HANDED}
+        if entry["state"] in {"ran", HANDED}:
             assert "reason" not in entry
         elif entry["state"] == "expired":
             assert entry["reason"] == EXPIRED
@@ -185,7 +193,11 @@ def test_the_audit_follows_from_the_messages(recorded: Recorded) -> None:
             assert not handed and not reports
             created = [b["command"] for b in recorded.bodies("broker.issued") if b.get("command", {}).get("key") == key]
             assert len(created) == 1
-            assert any(recorded.time(m) >= _time(created[0]["expires_at"]) for m in recorded.messages)
+            expiry = _time(created[0]["expires_at"])
+            # A poll after the expiry does not hand it.
+            assert any(m.get("contract") == "broker.commands" and recorded.time(m) >= expiry for m in recorded.messages)
+        elif entry["state"] == HANDED:
+            assert handed and not reports
         else:
             assert handed
             last = reports[-1]
@@ -196,18 +208,39 @@ def refusal_of(recorded: Recorded, issue_index: int) -> str:
     """The reason the broker's answer to the request at issue_index refused it with."""
     request, answer = recorded.messages[issue_index : issue_index + 2]
     assert (request["contract"], answer["contract"]) == ("broker.issue", "broker.issued")
+    assert request["at_s"] == answer["at_s"]
     return str(answer["body"]["refused"]["reason"])
+
+
+def test_a_poll_hands_its_commands_oldest_first_and_an_outcome_follows_its_hand_over() -> None:
+    for recorded in RECORDED:
+        for message in recorded.messages:
+            if message.get("contract") == "broker.commands":
+                issued = [c["issued_at"] for c in message["body"]["commands"]]
+                assert issued == sorted(issued)
+        first_handed: dict[str, datetime] = {}
+        for when, command in recorded.handed():
+            first_handed.setdefault(command["key"], when)
+        for message in recorded.messages:
+            if message.get("contract") == "broker.outcome":
+                assert first_handed[message["body"]["key"]] <= recorded.time(message)
 
 
 def test_the_sessions_between_them_show_every_state_and_reason() -> None:
     entries = [entry for recorded in RECORDED for entry in recorded.audit]
-    assert {entry["state"] for entry in entries} == {*OUTCOMES, EXPIRED}
+    assert {entry["state"] for entry in entries} == {*OUTCOMES, EXPIRED}  # not handed
     shown = {entry["reason"] for entry in entries if "reason" in entry}
     assert shown == ISSUE_REASONS | OUTCOME_REASONS | {EXPIRED}
 
 
 @EACH
-def test_a_refusal_at_issue_carries_the_whisper_that_answers_the_player(recorded: Recorded) -> None:
-    for body in recorded.bodies("broker.issued"):
-        if "refused" in body:
-            assert "whisper" in body["refused"]
+def test_an_answer_follows_its_request_and_whispers_exactly_for_a_player_issuer(recorded: Recorded) -> None:
+    for index, message in enumerate(recorded.messages):
+        if message.get("contract") != "broker.issued":
+            continue
+        request = recorded.messages[index - 1]
+        assert request["contract"] == "broker.issue"
+        assert request["at_s"] == message["at_s"]
+        refused = message["body"].get("refused")
+        if refused is not None:
+            assert ("whisper" in refused) == (request["body"]["issuer"]["kind"] == "player")
