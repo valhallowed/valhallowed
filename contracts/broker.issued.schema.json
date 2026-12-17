@@ -21,12 +21,12 @@
       "required": ["reason", "detail"],
       "properties": {
         "reason": {
-          "description": "not-allowlisted: the verb is not allow-listed. switched-off: its verb, or in-game commands, are switched off. malformed: the request or its arguments break this contract. issuer-rate: the issuer is over its rate. world-budget: the world is over its budget of commands per minute, which every issuer shares. player-absent: the player is not in the world.",
-          "enum": ["not-allowlisted", "switched-off", "malformed", "issuer-rate", "world-budget", "player-absent"]
+          "description": "not-allowlisted: the verb is not allow-listed. switched-off: its verb, or in-game commands, are switched off. malformed: the request or its arguments break this contract. issuer-rate: the issuer is over its rate. world-budget: the world is over its budget of commands per minute, which every issuer shares. player-absent: the player is not in the world. not-permitted: a player issuer named another player as the target of an unguarded verb, which a player may use only on themself.",
+          "enum": ["not-allowlisted", "switched-off", "malformed", "issuer-rate", "world-budget", "player-absent", "not-permitted"]
         },
         "detail": { "$ref": "broker.issue.schema.json#/$defs/detail" },
         "whisper": {
-          "description": "For a refused player command, the whisper to answer that player with, which the plugin sends as given.",
+          "description": "The whisper to answer the player with, which the plugin sends as given. It is present exactly when the issuer is a player and absent otherwise.",
           "$ref": "broker.issue.schema.json#/$defs/text"
         }
       }

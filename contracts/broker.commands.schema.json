@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Commands handed to a world",
-  "description": "B3: what the broker answers a world's poll, GET /commands, with: the world's commands that are still due, oldest first. A command stays due until its outcome is reported or it expires, so one whose report was lost is handed again, and the plugin, which keeps each key until its command expires, reports the outcome it reported first without running it again. The poll has no body; the broker knows the world by the request's source address and hands it only its own commands. A command not handed over before it expires is never handed over, so a world that was down runs no backlog. Reply wording is data the broker writes, so a line is re-worded without rebuilding the plugin.",
+  "description": "B3: what the broker answers a world's poll, GET /commands, with: the world's commands that are still due, oldest first. A command stays due until its outcome is reported or it expires, so one whose report was lost is handed again, and the plugin, which keeps each key until its command expires, reports the outcome it reported first without running it again. The poll has no body; the broker knows the world by the request's source address and hands it only its own commands. A command not handed over before it expires is never handed over, so a world that was down runs no backlog. The plugin reads each command's key on its own and validates each command separately, so a command it cannot run is reported refused (unknown-verb or malformed) without dropping the rest; an answer whose contract is not 1, or that is not an object with a commands array, is refused whole and nothing in it runs. expires_at bounds handing over only: a handed command is never expired, and once its expiry passes it is not handed again. An outcome reported late for a command handed to that world is still accepted and recorded, and a handed command with no outcome keeps the state handed. Reply wording is data the broker writes, so a line is re-worded without rebuilding the plugin.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "commands"],
@@ -21,6 +21,8 @@
     "key": {
       "description": "The command's idempotency key: 32 lower-case hexadecimal characters, opaque, set by the broker and never reused. The plugin runs no key twice.",
       "type": "string",
+      "minLength": 32,
+      "maxLength": 32,
       "pattern": "^[0-9a-f]{32}$"
     },
     "command": {
@@ -41,7 +43,7 @@
           "$ref": "broker.issue.schema.json#/$defs/time"
         },
         "expires_at": {
-          "description": "The time limit for handing it over: a command not handed over by then expires.",
+          "description": "The time limit for handing it over: a command not handed over by then expires. It bounds handing over only, and the receiver checks it is after issued_at.",
           "$ref": "broker.issue.schema.json#/$defs/time"
         },
         "reply": {

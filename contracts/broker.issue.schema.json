@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Command request",
-  "description": "B3: what an issuer sends the broker's POST /issue to ask for a command. Today only the plugin issues, for a player's chat command (B10); the broker knows the world by the request's source address, so the request never names it. The broker answers with broker.issued. The shared definitions of the B3 contracts (verbs and their arguments, the player id, text and time) live here, and broker.commands, broker.issued and broker.outcome refer to them.",
+  "description": "B3: what an issuer sends the broker's POST /issue to ask for a command. Today only the plugin issues, for a player's chat command (B10); the broker knows the world by the request's source address, so the request never names it. The broker answers with broker.issued. An issue is not idempotent: an issuer does not retry a request whose answer was lost, so the player is simply not answered. A request from an address that is no world of the install is refused at HTTP (403) and logged, not audited, since it names no world; a body that cannot be parsed is refused as malformed and audited without an issuer. The shared definitions of the B3 contracts (verbs and their arguments, the player id, text and time) live here, and broker.commands, broker.issued and broker.outcome refer to them.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "issuer", "verb", "args"],
@@ -45,6 +45,8 @@
     "player_id": {
       "description": "A player's platform id in the form telemetry uses: the game writes a Steam account's id as Steam_ and its 17 digits.",
       "type": "string",
+      "minLength": 23,
+      "maxLength": 23,
       "pattern": "^Steam_[0-9]{17}$"
     },
     "args": {
@@ -52,29 +54,31 @@
       "type": "object"
     },
     "extent": {
-      "description": "A coordinate within the world's playable extent: metres from the world's centre, at most 10500 either way.",
+      "description": "A coordinate within the world's playable extent: metres from the world's centre, at most 10500 either way. It is a finite JSON number: a receiver that meets NaN or Infinity, which JSON does not allow, refuses the document as malformed.",
       "type": "number",
       "minimum": -10500,
       "maximum": 10500
     },
     "text": {
-      "description": "Plain text shown to a player: 1 to 200 characters, in one line, with no angle brackets, so no rich-text tag reaches the game.",
+      "description": "Plain text shown to a player: 1 to 200 characters, counted as Unicode code points, which the plugin counts the same way. It has no angle brackets, so no rich-text tag reaches the game, and no control character, line or paragraph separator or bidirectional control anywhere, so it is one line.",
       "type": "string",
       "minLength": 1,
       "maxLength": 200,
-      "pattern": "^[^<>\\u0000-\\u001f\\u007f]+$"
+      "not": { "pattern": "[<>\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]" }
     },
     "detail": {
-      "description": "Why, for the audit and the log: 1 to 200 characters in one line.",
+      "description": "Why, for the audit and the log: 1 to 200 characters, counted as Unicode code points, in one line, with the same characters barred as in text.",
       "type": "string",
       "minLength": 1,
       "maxLength": 200,
-      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+      "not": { "pattern": "[<>\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]" }
     },
     "time": {
-      "description": "A UTC time, to the microsecond at most.",
+      "description": "A UTC time to the second, written YYYY-MM-DDThh:mm:ssZ with a valid month, day, hour, minute and second.",
       "type": "string",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+      "minLength": 20,
+      "maxLength": 20,
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$"
     },
     "verb_rules": {
       "description": "What each verb takes: its arguments exactly, and whether it names a player. teleport moves the player to x and z, and the plugin chooses the height. banner shows text to everyone in the world, so it names no player. whisper shows text to the player.",
