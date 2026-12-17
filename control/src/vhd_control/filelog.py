@@ -62,6 +62,7 @@ class _Queue(QueueHandler):
         super().__init__(records)
         self._lock = threading.Lock()
         self._dropped = 0
+        self._warned = False
 
     def enqueue(self, record: logging.LogRecord) -> None:
         try:
@@ -69,6 +70,10 @@ class _Queue(QueueHandler):
         except queue.Full:
             with self._lock:
                 self._dropped += 1
+                first = self._dropped == 1 and not self._warned
+                self._warned = True
+            if first:
+                sys.stderr.write("the log file is behind; dropping its lines, and logging to Docker\n")
 
     def take_dropped(self) -> int:
         with self._lock:
