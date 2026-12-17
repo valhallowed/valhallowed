@@ -19,7 +19,7 @@ import pytest
 
 from vhd_runtime import backups, generation, restore, status, steam, supervisor, transfer
 from vhd_runtime.generation import Reader, validator
-from vhd_runtime.supervisor import Clock, Paths, Supervisor
+from vhd_runtime.supervisor import DISK_STALE_REPORTS, Clock, Paths, Supervisor
 from vhd_runtime.test_backups import RECORD, write_save
 from vhd_runtime.test_steam import APP_INFO, NO_CONNECTION, STEAMCMD, Download
 
@@ -392,10 +392,32 @@ def test_a_disk_that_hangs_delays_no_report_and_the_newest_reading_follows_it(
     assert sup.run() == 0
     assert len(held.tasks) >= 1
     disks = [report.get("disk") for report in world.reports]
-    # Reported without waiting, with no reading before the first lands, and the newest after it.
+    # Reported without waiting, with no reading before the first lands, and that reading after it.
     assert disks[0] is None
-    assert disks[-1] == {"data_free_b": 400, "backups_free_b": 400}
+    assert {"data_free_b": 400, "backups_free_b": 400} in disks
     assert len(world.reports) > 3
+
+
+def test_a_reading_is_dropped_once_the_next_measurement_has_hung_through_three_reports(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: shutil._ntuple_diskusage(1000, 0, 400))
+    world.generation()
+    world.save()
+    held = Held()
+    sup = world.supervisor(measurer=held)
+    world.plugin_running(48113)
+    # The first measurement lands; the one started after it never does.
+    world.time.at(30, held.finish)
+    world.stop_at(300, sup)
+
+    assert sup.run() == 0
+    disks = [report.get("disk") for report in world.reports]
+    first = next(i for i, disk in enumerate(disks) if disk is not None)
+    reading = {"data_free_b": 400, "backups_free_b": 400}
+    assert disks[first : first + DISK_STALE_REPORTS] == [reading] * DISK_STALE_REPORTS
+    assert len(disks) > first + DISK_STALE_REPORTS
+    assert all(disk is None for disk in disks[first + DISK_STALE_REPORTS :])
 
 
 def test_a_disk_that_cannot_be_measured_is_left_out_of_the_report(
