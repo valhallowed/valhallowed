@@ -525,8 +525,11 @@ markers and journal entries are records, never commands.
   budget, and a target player who is not in the world are each refused, and
   the refusal is audited with why. The broker sets each key; the plugin keeps
   each key until its command expires and runs none twice: a command handed
-  again, because its report was lost, gets the outcome reported first. A broker that is down creates nothing: the game runs on, and a
-  player's chat command is answered that commands are unavailable.
+  again, because its report was lost, gets the outcome reported first. The
+  broker and the plugin run on one host and share its clock, so the plugin
+  keeps each key until its command's `expires_at` plus one poll interval. A
+  broker that is down creates nothing: the game runs on, and a player's chat
+  command is answered that commands are unavailable.
 - **The command contract fixes the wire.** B3 is four contracts,
   `broker.issue`, `broker.issued`, `broker.commands` and `broker.outcome`. An
   issuer names itself by kind, and a world's requests name no world. A key is 32
@@ -536,13 +539,32 @@ markers and journal entries are records, never commands.
   whisper takes plain text of 1 to 200 characters with no angle brackets, and a
   teleport takes `x` and `z` within 10500 metres of the world's centre; the
   plugin chooses the height. The broker refuses at issue for `not-allowlisted`,
-  `switched-off`, `malformed`, `issuer-rate`, `world-budget` and
-  `player-absent`; the plugin reports `ran` or `refused` for `unknown-verb`,
-  `malformed`, `player-absent` or `failed`. A command stays due
-  until its outcome is reported or it expires. `expired` is a state only the
-  broker records, since a world is never handed a command that expired, so it
-  appears in a command's audit and in no report. Recorded command sessions in
-  `data/src/vhd_data/commands/` are the acceptance material for both ends.
+  `switched-off`, `malformed`, `issuer-rate`, `world-budget`, `player-absent`
+  and `not-permitted`, which is a player issuer naming another player as an
+  unguarded verb's target; the plugin reports `ran` or `refused` for
+  `unknown-verb`, `malformed`, `player-absent` or `failed`. A refusal at issue
+  is audited in the command table as a row with no key, naming its issuer,
+  verb and reason. A request from an address that is no world of the install
+  is refused at HTTP (403) and logged, not audited, since it names no world; a
+  body that cannot be parsed is refused as `malformed` and audited without an
+  issuer. An issue is not idempotent: an issuer does not retry one whose
+  answer was lost, and the player is simply not answered. A refused player
+  command is answered with a whisper, present exactly when the issuer is a
+  player. A banner carries no reply, and in this release a banner is only a
+  reply or an operator's, never a player's own command.
+  A command stays due until its outcome is reported or it expires, and
+  `expires_at`, which the receiver checks is after `issued_at`, bounds handing
+  over only: a handed command is never expired, once its expiry passes it is
+  not handed again, an outcome reported late for a command handed to that world
+  is still accepted and recorded, and a handed command with no outcome keeps
+  the state `handed`. `expired` is a state only the broker records, since a
+  world is never handed a command that expired, so it appears in a command's
+  audit and in no report. The plugin reads each command of a poll on its own,
+  so one it cannot run is reported `refused` without dropping the rest, and an
+  answer that is not an object with a `commands` array, or whose `contract` is
+  not 1, is refused whole. Coordinates are finite numbers, and times are UTC to
+  the second. Recorded command sessions in `data/src/vhd_data/commands/` are
+  the acceptance material for both ends.
 - **Verbs are tiered by consequence.** Cosmetic: a banner or a whisper.
   Owner-routed: a change the game guards, sent to the peer that owns its
   target. Unguarded: a change the game applies with no check, such as a
