@@ -78,6 +78,8 @@ RECORD_TIME = "%Y-%m-%dT%H:%M:%SZ"
 
 # A line of the game server's output is kept to this many bytes.
 GAME_LINE_MAX = 4096
+# How long the supervisor waits, once the game has exited, for its last output to be logged.
+READER_JOIN_S = 1.0
 # Control characters but the tab: a line is one event, and a terminal reads the log.
 GAME_UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 
@@ -173,6 +175,35 @@ class Process(Protocol):
 Launch = Callable[[list[str], dict[str, str], Path], Process]
 
 
+class Game:
+    """The game server's process, whose output a thread reads into the supervisor's log. Once its
+    exit is seen, the thread is given a moment to reach the end of the output, so the last lines
+    of a crash are logged before the supervisor goes on."""
+
+    def __init__(self, process: "subprocess.Popen[bytes]", reader: threading.Thread) -> None:
+        self._process = process
+        self._reader = reader
+
+    def _drained(self, code: int | None) -> int | None:
+        if code is not None:
+            self._reader.join(READER_JOIN_S)
+        return code
+
+    def poll(self) -> int | None:
+        return self._drained(self._process.poll())
+
+    def send_signal(self, sig: int) -> None:
+        self._process.send_signal(sig)
+
+    def kill(self) -> None:
+        self._process.kill()
+
+    def wait(self, timeout: float | None = None) -> int:
+        code = self._process.wait(timeout)
+        self._drained(code)
+        return code
+
+
 def launch(command: list[str], env: dict[str, str], cwd: Path) -> Process:
     """Start the game server with its output, standard error included, read line by line into the
     supervisor's log, so it reaches the log file as well as Docker, and never blocks the game."""
@@ -184,8 +215,9 @@ def launch(command: list[str], env: dict[str, str], cwd: Path) -> Process:
     # The password as given on the command line: an escaped or quoted form of it is not redacted.
     flag = command.index("-password") if "-password" in command else -1
     secret = command[flag + 1].encode() if 0 <= flag < len(command) - 1 else None
-    threading.Thread(target=forward_output, args=(process.stdout, secret), name="game-output", daemon=True).start()
-    return process
+    reader = threading.Thread(target=forward_output, args=(process.stdout, secret), name="game-output", daemon=True)
+    reader.start()
+    return Game(process, reader)
 
 
 def forward_output(stream: IO[bytes], secret: bytes | None) -> None:
@@ -197,7 +229,7 @@ def forward_output(stream: IO[bytes], secret: bytes | None) -> None:
         if cut:
             # A line of exactly the bound is not cut: the newline or the stream's end follows.
             rest = stream.readline(GAME_LINE_MAX)
-            cut = rest not in (b"", b"\n")
+            cut = rest not in (b"", b"\n", b"\r\n")
             while rest and not rest.endswith(b"\n"):
                 rest = stream.readline(GAME_LINE_MAX)
         raw = raw.rstrip(b"\r\n")

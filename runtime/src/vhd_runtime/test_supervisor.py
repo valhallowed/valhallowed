@@ -2441,6 +2441,19 @@ def test_a_password_is_removed_before_a_byte_that_would_be_replaced_can_split_it
 def test_a_line_of_exactly_the_bound_is_not_cut_and_a_longer_one_is(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO", logger="vhd_runtime.supervisor")
     exact = b"x" * supervisor.GAME_LINE_MAX
-    supervisor.forward_output(io.BytesIO(exact + b"\n" + exact + b"\n" + exact + b"y\nend"), None)
+    supervisor.forward_output(io.BytesIO(exact + b"\n" + exact + b"\r\n" + exact + b"y\nend"), None)
 
     assert [m.endswith("[cut]") for m in caplog.messages] == [False, False, True, False]
+
+
+def test_the_last_lines_of_a_game_that_exits_are_logged_before_its_exit_is_seen(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    game = supervisor.launch(["python3", "-c", "print('the last words')"], dict(os.environ), Path.cwd())
+    code = None
+    while code is None:
+        code = game.poll()
+
+    assert code == 0
+    assert "game: the last words" in caplog.messages
