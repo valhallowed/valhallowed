@@ -209,6 +209,21 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   trusts source addresses, which holds because no child has the capability to
   forge one. The admin console will put the control API on the host's loopback
   unless the manifest opens it, once its authentication is settled (O14).
+- **Logs.** Each child writes its log twice: to Docker, as any container does,
+  and to a log file of its own in the install's `logs` volume, in a folder
+  named for the child. A child mounts only its own folder, writable; the
+  control plane mounts the whole volume read-only, so it reads every child's
+  log with no Docker socket (G13), and the CLI, the TUI and the admin console
+  read the same lines through the control API (`GET /logs`, `vhd logs`). A log
+  file is bounded: at 8 MiB the child starts a new one and keeps one before
+  it, so a child's log never holds more than 16 MiB on the volume. A request
+  names one world or service and how many of its newest lines, at most 1000;
+  one for a child with no log yet answers with none. A log line is one event,
+  and never carries a secret. Writing the file is an observation: a child that
+  cannot write it keeps running and keeps logging to Docker. `vhd apply`
+  makes each child's folder, as its own user, before the child first mounts
+  it, as it makes a world's map export directory. A game runtime's log is its
+  supervisor's, which carries the game server's own output.
 - **Failure domain.** Needed to start or change an install, not to keep it
   running. If it stops at steady state, children keep running on the last good
   generation.
