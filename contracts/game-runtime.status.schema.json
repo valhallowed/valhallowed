@@ -89,7 +89,7 @@
       }
     },
     "disk": {
-      "description": "The free bytes of the disks the runtime writes to, as it last measured them: the host check judges them (docs/architecture.md, Host check). Absent until the runtime has measured one, and never reported for a disk it could not measure.",
+      "description": "The free bytes of the disks the runtime writes to, as it last measured them: the host check judges them (docs/architecture.md, Host check). Absent until the runtime has measured one, never reported for a disk it could not measure, and dropped once a measurement has hung through three reports, since an old reading would hide a disk filling up.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
