@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Commands handed to a world",
+  "description": "B3: what the broker answers a world's poll, GET /commands, with: the world's commands that are still due, oldest first. A command stays due until its outcome is reported or it expires, so one whose report was lost is handed again, and the plugin refuses it as replayed. The poll has no body; the broker knows the world by the request's source address and hands it only its own commands. A command not handed over before it expires is never handed over, so a world that was down runs no backlog. Reply wording is data the broker writes, so a line is re-worded without rebuilding the plugin.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "commands"],
+  "properties": {
+    "contract": {
+      "description": "The version of this contract, which the four broker.* contracts share.",
+      "const": 1
+    },
+    "commands": {
+      "description": "The commands, oldest first; empty when none is due.",
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/command" }
+    }
+  },
+  "$defs": {
+    "key": {
+      "description": "The command's idempotency key: 32 lower-case hexadecimal characters, opaque, set by the broker and never reused. The plugin runs no key twice.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "command": {
+      "description": "A command the broker created.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "verb", "args", "issued_at", "expires_at"],
+      "properties": {
+        "key": { "$ref": "#/$defs/key" },
+        "verb": { "$ref": "broker.issue.schema.json#/$defs/verb" },
+        "player": {
+          "description": "The player it concerns, when its verb names one.",
+          "$ref": "broker.issue.schema.json#/$defs/player_id"
+        },
+        "args": { "$ref": "broker.issue.schema.json#/$defs/args" },
+        "issued_at": {
+          "description": "When the broker created it, by the broker's clock.",
+          "$ref": "broker.issue.schema.json#/$defs/time"
+        },
+        "expires_at": {
+          "description": "The time limit for handing it over: a command not handed over by then expires.",
+          "$ref": "broker.issue.schema.json#/$defs/time"
+        },
+        "reply": {
+          "description": "What to answer the player with. The broker writes the wording and the plugin shows it as given.",
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "ran": {
+              "description": "A banner to show the player when the command runs.",
+              "$ref": "broker.issue.schema.json#/$defs/text"
+            },
+            "refused": {
+              "description": "A whisper to send the player when the plugin refuses the command.",
+              "$ref": "broker.issue.schema.json#/$defs/text"
+            }
+          }
+        }
+      },
+      "dependentRequired": { "reply": ["player"] },
+      "allOf": [{ "$ref": "broker.issue.schema.json#/$defs/verb_rules" }]
+    }
+  }
+}
