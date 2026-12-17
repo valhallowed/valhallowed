@@ -830,15 +830,17 @@ class Supervisor:
                 self._disk = status.Disk()
 
     def _disk_free(self) -> status.Disk:
-        """The free bytes of each disk. Observations fail soft: a disk that cannot be measured is left
-        out. Runs off the loop."""
+        """The free bytes of each disk, beside the reserve kept there. Observations fail soft: a disk
+        that cannot be measured is left out. Runs off the loop."""
         disk: status.Disk = {}
         try:
             disk["data_free_b"] = shutil.disk_usage(self.paths.data).free
+            disk["data_reserve_b"] = backups.RESERVE
         except OSError:
             pass
         try:
             disk["backups_free_b"] = shutil.disk_usage(self.paths.backups).free
+            disk["backups_reserve_b"] = backups.RESERVE
         except OSError:
             pass
         return disk

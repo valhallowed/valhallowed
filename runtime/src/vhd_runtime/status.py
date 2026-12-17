@@ -34,10 +34,13 @@ class Backups(TypedDict):
 
 class Disk(TypedDict, total=False):
     """The free bytes of the disks the runtime writes to: the one holding its data volume, and the
-    one holding its backups folder. A key is absent for a disk it could not measure."""
+    one holding its backups folder, each beside the free bytes the runtime keeps there. A disk it
+    could not measure has neither key."""
 
     data_free_b: int
+    data_reserve_b: int
     backups_free_b: int
+    backups_reserve_b: int
 
 
 # How a restore stands, as the status contract names it.

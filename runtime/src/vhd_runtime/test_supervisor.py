@@ -357,7 +357,13 @@ def test_every_report_carries_the_free_bytes_of_the_disks_holding_its_data_and_i
 
     assert sup.run() == 0
     assert world.reports
-    assert all(report["disk"] == {"data_free_b": 700, "backups_free_b": 300} for report in world.reports)
+    reading = {
+        "data_free_b": 700,
+        "data_reserve_b": backups.RESERVE,
+        "backups_free_b": 300,
+        "backups_reserve_b": backups.RESERVE,
+    }
+    assert all(report["disk"] == reading for report in world.reports)
 
 
 class Held(Executor):
@@ -394,7 +400,12 @@ def test_a_disk_that_hangs_delays_no_report_and_the_newest_reading_follows_it(
     disks = [report.get("disk") for report in world.reports]
     # Reported without waiting, with no reading before the first lands, and that reading after it.
     assert disks[0] is None
-    assert {"data_free_b": 400, "backups_free_b": 400} in disks
+    assert {
+        "data_free_b": 400,
+        "data_reserve_b": backups.RESERVE,
+        "backups_free_b": 400,
+        "backups_reserve_b": backups.RESERVE,
+    } in disks
     assert len(world.reports) > 3
 
 
@@ -414,7 +425,12 @@ def test_a_reading_is_dropped_once_the_next_measurement_has_hung_through_three_r
     assert sup.run() == 0
     disks = [report.get("disk") for report in world.reports]
     first = next(i for i, disk in enumerate(disks) if disk is not None)
-    reading = {"data_free_b": 400, "backups_free_b": 400}
+    reading = {
+        "data_free_b": 400,
+        "data_reserve_b": backups.RESERVE,
+        "backups_free_b": 400,
+        "backups_reserve_b": backups.RESERVE,
+    }
     assert disks[first : first + DISK_STALE_REPORTS] == [reading] * DISK_STALE_REPORTS
     assert len(disks) > first + DISK_STALE_REPORTS
     assert all(disk is None for disk in disks[first + DISK_STALE_REPORTS :])
@@ -436,7 +452,7 @@ def test_a_disk_that_cannot_be_measured_is_left_out_of_the_report(
     world.stop_at(60, sup)
 
     assert sup.run() == 0
-    assert all(report["disk"] == {"data_free_b": 1000} for report in world.reports)
+    assert all(report["disk"] == {"data_free_b": 1000, "data_reserve_b": backups.RESERVE} for report in world.reports)
 
 
 def test_a_report_has_no_disk_when_neither_can_be_measured(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
