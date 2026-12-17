@@ -498,6 +498,44 @@ markers and journal entries are records, never commands.
 - **Intake knows a world by its address.** It attributes a batch to the world
   whose container sent it, as the control plane's status listener does. No
   child can forge its address on the install network, so worlds hold no token.
+- **The broker creates every command.** It is a data-layer service of its own
+  (G14), from the data-layer image, with its own database role (B4). A
+  command's row is both its place in its world's queue and its audit: who
+  issued it, for which world and player, its verb and arguments, its
+  idempotency key, when it was issued, handed over and finished, and its
+  outcome with why. Only the broker writes it. The plugin reports each outcome
+  to the broker, never to the database.
+- **A world takes its commands by polling.** The plugin asks the broker for its
+  world's commands each poll interval and reports each outcome; the game
+  runtime listens on nothing new. The broker knows a world by its address, as
+  intake does, and hands a world only its own commands, oldest first. A command
+  not handed over within its time limit expires, so a world that was down does
+  not run a backlog when it returns.
+- **Issuers ask; the broker decides.** An issuer asks for a command and the
+  broker creates it or refuses it. A player's chat command is issued by the
+  plugin for that player (B10), which parses it and holds each player to a
+  rate. The web map's chat sends (B6), the chat relay (B8) and operator actions
+  issue through the broker as they are built. A world has one budget of
+  commands per minute, which every issuer shares, so no issuer can flood a
+  world. The reply to a player's own command, a banner or a whisper, is part of
+  that command, so a player is answered by the plugin that ran or refused it.
+- **Commands fail closed.** A verb that is not allow-listed or is switched off,
+  a malformed command or argument, an issuer over its rate, a world over its
+  budget, a target player who is not in the world, and a replayed idempotency
+  key are each refused, and the refusal is audited with why. The broker sets
+  each key; the plugin keeps the keys it has run for a bounded window and runs
+  none twice. A broker that is down creates nothing: the game runs on, and a
+  player's chat command is answered that commands are unavailable.
+- **Verbs are tiered by consequence.** Cosmetic: a banner or a whisper.
+  Owner-routed: a change the game guards, sent to the peer that owns its
+  target. Unguarded: a change the game applies with no check, such as a
+  teleport, where the broker's rules are the only guard. Creation: spawning,
+  which also takes quantity limits. In-game commands are a capability, off by
+  default, with settings in `[commands]`. Switched on, its cosmetic verbs run;
+  each verb of a higher tier has a switch of its own, also off by default. The
+  first release's verb moves a player: a player's `!t <x> <z>` teleports them
+  to those coordinates, with the banner and whisper replies it needs. Markers,
+  `!t <marker>` and the journal are records (B6), and come with sign-in.
 - **The database applies the schema.** At each start, and again on a
   generation whose passwords changed, it applies the schema, roles and grants in
   one transaction, then sets every role's password from its secrets. At a start
