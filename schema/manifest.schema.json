@@ -105,14 +105,14 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {
-          "description": "Whether in-game commands run. false by default: with it off the broker creates no command and a player's chat command is answered that commands are unavailable. true runs the cosmetic verbs, a banner and a whisper, which have no switch of their own; every other verb also needs its switch in verbs.",
+          "description": "Whether in-game commands run. false by default: with it off the broker refuses every command as switched off, audits the refusal, and a player's chat command is answered with why. true runs the cosmetic verbs, a banner and a whisper, which have no switch of their own; every other verb also needs its switch in verbs.",
           "type": "boolean",
           "default": false,
           "x-change-cost": "live",
           "x-applied-by": "control plane"
         },
         "world_per_minute": {
-          "description": "How many commands a world takes each minute, from 1 to 600, 60 by default, shared by every issuer: players, the web map, the chat relay and operator actions. A command over it is refused, so no issuer can flood a world. 600 is ten a second, far more than a world's plugin runs. Must be at least player_per_minute, which the control plane enforces and refuses the manifest whole.",
+          "description": "How many commands a world takes each minute, from 1 to 600, 60 by default, shared by every issuer: players, the web map, the chat relay and operator actions. A command over it is refused, so no issuer can flood a world. 600 is ten a second, an upper bound that only catches a typo. Must be at least player_per_minute, whose default is 10, so a budget under 10 also needs player_per_minute set; the control plane enforces this, refusing the manifest whole, and no invalid example shows it.",
           "type": "integer",
           "minimum": 1,
           "maximum": 600,
@@ -130,7 +130,7 @@
           "x-applied-by": "control plane"
         },
         "expire_after": {
-          "description": "How long a command waits to be handed over to its world before it expires and never runs: minutes or hours, such as 1m, from 1m to 1h, 1m by default. A world that was down then does not run a backlog when it returns; an hour is as stale as a command may be.",
+          "description": "How long a command waits to be handed over to its world before it expires and never runs: minutes or hours, such as 1m, from 1m to 1h, 1m by default. A world that was down then does not run a backlog when it returns; an hour is as stale as a command may be. The control plane enforces this range, refusing the manifest whole, as it does every duration's.",
           "$ref": "#/$defs/duration",
           "default": "1m",
           "x-seconds": { "minimum": 60, "maximum": 3600 },
