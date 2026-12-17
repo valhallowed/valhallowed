@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from vhd_control.manifest import Backups, InvalidSettings, Limits, Settings, Updates, World, load
+from vhd_control.manifest import Backups, Commands, InvalidSettings, Limits, Settings, Updates, World, load
 from vhd_control.test_daemon import DEFAULT_LIMITS, REPO, SCHEMAS
-from vhd_control.test_reconcile import BACKUPS, UPDATES
+from vhd_control.test_reconcile import BACKUPS, COMMANDS, UPDATES
 
 EXAMPLES = REPO / "schema" / "examples"
 
@@ -20,7 +20,11 @@ def install(tmp_path: Path, manifest: str, secrets: str | None = None) -> Path:
 def test_one_world_takes_every_default_from_the_schema(tmp_path: Path) -> None:
     settings = load(install(tmp_path, "valid/manifest-one-world.toml"), SCHEMAS)
     assert settings == Settings(
-        worlds=(World("Meadowfold", 2456, None, DEFAULT_LIMITS),), web_map_port=8456, backups=BACKUPS, updates=UPDATES
+        worlds=(World("Meadowfold", 2456, None, DEFAULT_LIMITS),),
+        web_map_port=8456,
+        backups=BACKUPS,
+        updates=UPDATES,
+        commands=COMMANDS,
     )
 
 
@@ -28,6 +32,46 @@ def test_backups_and_updates_take_their_units_from_the_manifest(tmp_path: Path) 
     settings = load(install(tmp_path, "valid/manifest-backups-and-updates.toml"), SCHEMAS)
     assert settings.backups == Backups(path="/srv/vhd-backups", every_s=1800, keep=48, keep_daily=30)
     assert settings.updates == Updates(policy="at-start", every_s=3600)
+
+
+def test_commands_are_off_and_take_their_bounds_from_the_schema(tmp_path: Path) -> None:
+    settings = load(install(tmp_path, "valid/manifest-one-world.toml"), SCHEMAS)
+    assert settings.commands == Commands(
+        enabled=False, world_per_minute=60, player_per_minute=10, expire_after_s=60, teleport=False
+    )
+
+
+def test_commands_take_their_overrides_from_the_manifest(tmp_path: Path) -> None:
+    settings = load(install(tmp_path, "valid/manifest-commands.toml"), SCHEMAS)
+    assert settings.commands == Commands(
+        enabled=True, world_per_minute=120, player_per_minute=6, expire_after_s=300, teleport=True
+    )
+
+
+def write_commands(tmp_path: Path, lines: str) -> None:
+    (tmp_path / "manifest.toml").write_text(f"schema = 1\n\n[world.Meadowfold]\n\n[commands]\n{lines}\n")
+
+
+@pytest.mark.parametrize("value", ["61m", "2h", "1d"])
+def test_a_command_expiry_outside_its_range_is_refused_whole(tmp_path: Path, value: str) -> None:
+    write_commands(tmp_path, f'expire_after = "{value}"')
+    refusal = rf"^manifest\.toml at commands/expire_after: '{value}' is outside 1m to 1h$"
+    with pytest.raises(InvalidSettings, match=refusal):
+        load(tmp_path, SCHEMAS)
+
+
+def test_a_player_rate_may_equal_the_world_budget_but_not_exceed_it(tmp_path: Path) -> None:
+    write_commands(tmp_path, "world_per_minute = 10\nplayer_per_minute = 10")
+    assert load(tmp_path, SCHEMAS).commands.player_per_minute == 10
+    write_commands(tmp_path, "world_per_minute = 10\nplayer_per_minute = 11")
+    with pytest.raises(InvalidSettings, match=r"^manifest\.toml at commands/player_per_minute: 11 is above .*, 10$"):
+        load(tmp_path, SCHEMAS)
+
+
+def test_a_world_budget_under_the_player_default_needs_a_player_rate(tmp_path: Path) -> None:
+    write_commands(tmp_path, "world_per_minute = 5")
+    with pytest.raises(InvalidSettings, match=r"^manifest\.toml at commands/player_per_minute: 10 is above .*, 5$"):
+        load(tmp_path, SCHEMAS)
 
 
 @pytest.mark.parametrize(

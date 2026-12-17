@@ -575,7 +575,9 @@ markers and journal entries are records, never commands.
   target. Unguarded: a change the game applies with no check, such as a
   teleport, where the broker's rules are the only guard. Creation: spawning,
   which also takes quantity limits. In-game commands are a capability, off by
-  default, with settings in `[commands]`. Switched on, its cosmetic verbs run;
+  default, with settings in `[commands]`: `enabled`, `world_per_minute` and
+  `player_per_minute`, `expire_after`, and a switch per verb in
+  `[commands.verbs]`. Switched on, the cosmetic verbs run;
   each verb of a higher tier has a switch of its own, also off by default. The
   first release's verb moves a player: a player's `!t <x> <z>` teleports them
   to those coordinates, with the banner and whisper replies it needs. Markers,
