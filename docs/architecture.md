@@ -43,7 +43,7 @@ open decision names it.
 | G17 | **One repo, one version, one CI.** Every component lives in `valhallowed/valhallowed` and ships in the same release. | Cross-component changes land together, and one version describes a release. Settled from O5. |
 | G18 | **The manifest and the secrets file are TOML 1.0,** each checked against a versioned JSON Schema in [`schema/`](../schema/). Each file declares its schema version. A renamed key migrates automatically or fails with a message that names the new key. | TOML has one specification, explicit types and no meaningful indentation, so a value means what it looks like. JSON Schema is language-neutral: editors, the control plane and the settings reference read the same file. Settled from O6. |
 | G19 | **Languages:** Python for the control plane, the data layer and the game runtime's supervisor; TypeScript for the web map and the admin console's front end; C# for the plugin. | One backend language, so the generation's producer and its consumers share a toolchain and its tests. The game fixes the plugin's language. Settled from O11. |
-| G20 | **Each world's resources are fixed defaults:** its memory and CPU limits, set from a measurement of a game server under player load, each changed in the manifest (G9). The host check warns when the host has less than the install asks for. | A default sized from the host at first start would tie an install's limits to the machine it first ran on, and move them when it moves. A fixed default is the same on every host, and the host check says when a host falls short. Settled from O13. |
+| G20 | **Each world's resources are fixed defaults:** its memory and CPU limits, set from game servers' measured memory and CPU at rest and the limits they were played under without being killed for memory (§ Game facts), each changed in the manifest (G9). The host check warns when the host has less than the install asks for. | A default sized from the host at first start would tie an install's limits to the machine it first ran on, and move them when it moves. A fixed default is the same on every host, and the host check says when a host falls short. Settled from O13. |
 
 ## The model
 
@@ -100,8 +100,11 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   schema states. They are limits on the world's container, so a change costs a
   game-server restart and waits as a pending change until `vhd apply` (G13), as
   a port change does. The memory limit also bounds swap (`memswap_limit` equals
-  it), so a world over it is killed, not swapped. The data layer's containers
-  have no limits.
+  it), so a world over it is killed, not swapped. The defaults, `6GiB` and
+  `2`, are the limits game servers were played under for months with no kill
+  for memory; at rest such a server holds under 3 GiB, and it swapped out at
+  most 0.9 GiB under them (§ Game facts, G20). Its memory with players online
+  was not measured. The data layer's containers have no limits.
 - **Change cost.** Every setting is classed as live, service restart or
   game-server restart. A change that needs a game-server restart waits as
   pending while players are online, unless the server manager applies it now
@@ -755,6 +758,16 @@ What any design here must respect about the game.
 - A player's position has two sources on the server: the character's object,
   which the server holds as part of the world, and a reference position the
   client reports on its own. Telemetry takes the object's.
+- A dedicated server's memory and CPU, measured in December 2026 on three
+  servers with no players online, sampled every five minutes for two days
+  from each container's control group: resident memory, page cache apart, of
+  0.9 to 2.95 GiB, and 0.14 to 0.36 of a CPU. The same servers had been played
+  from July to November 2026, up to three players at once, under a 6 GiB, 2-CPU
+  limit that let them swap: none was killed for memory, and each had swapped
+  out up to 0.9 GiB since its container last started. Resident memory with
+  players online was not measured. The measurement reads resident memory
+  because a container's own peak counts page cache, and so reads as the limit
+  it runs under: each of these read exactly 6 GiB.
 - Prefab names must be verified against live world data, never assumed.
 - A save parser fails closed outside the version range it was validated
   against.

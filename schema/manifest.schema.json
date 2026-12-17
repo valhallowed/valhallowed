@@ -131,7 +131,7 @@
           "x-applied-by": "vhd apply"
         },
         "memory": {
-          "description": "The memory limit of the world's game runtime: a whole number of MiB or GiB, such as 6GiB, from 3GiB to 1024GiB. It also bounds swap, so a game server over it is killed, not swapped. The default is provisional until a measurement of a game server under player load sets it (G20). The lower bound sits above the 1.9 to 2.8GiB that one idle-hours reading put a game server at, so a lower limit leaves no room for players; the upper bound only catches a typo. The schema cannot express this range, so the control plane enforces it, refusing the manifest whole, and no invalid example shows it. vhd apply sets the limit on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's memory.",
+          "description": "The memory limit of the world's game runtime: a whole number of MiB or GiB, such as 6GiB, from 3GiB to 1024GiB. It also bounds swap, so a game server over it is killed, not swapped. The default is the limit game servers were played under for months with no kill for memory; at rest such a server holds 0.9 to 2.95GiB, and it swapped out at most 0.9GiB under that limit, while its memory with players online was not measured (docs/architecture.md, Game facts; G20). The lower bound sits just above the most a game server held at rest, so no lower limit fits even an empty world; the upper bound only catches a typo. The schema cannot express this range, so the control plane enforces it, refusing the manifest whole, and no invalid example shows it. vhd apply sets the limit on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's memory.",
           "type": "string",
           "pattern": "^[1-9][0-9]{0,6}(MiB|GiB)$",
           "default": "6GiB",
@@ -140,7 +140,7 @@
           "x-applied-by": "vhd apply"
         },
         "cpus": {
-          "description": "The CPU limit of the world's game runtime: a whole number of CPUs, from 1 to 64. The default is provisional until a measurement of a game server under player load sets it (G20). The upper bound only catches a typo. vhd apply sets the limit on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's CPUs, since worlds may then contend for CPU under load.",
+          "description": "The CPU limit of the world's game runtime: a whole number of CPUs, from 1 to 64. The default is the limit game servers were played under, at 0.14 to 0.36 of a CPU at rest (docs/architecture.md, Game facts; G20). The upper bound only catches a typo. vhd apply sets the limit on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's CPUs, since worlds may then contend for CPU under load.",
           "type": "integer",
           "minimum": 1,
           "maximum": 64,
