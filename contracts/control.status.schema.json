@@ -64,7 +64,7 @@
           "enum": ["memory", "cpus", "disk"]
         },
         "asked": {
-          "description": "What the install asks, which is more than has: bytes for memory and disk, a number of CPUs for cpus. For a disk, the free bytes that disk must keep.",
+          "description": "What the install asks, which is more than has: bytes for memory and disk, a number of CPUs for cpus. For a disk, the free bytes that disk must keep: the reserve its world's runtime reported.",
           "type": "integer",
           "minimum": 1
         },
@@ -78,7 +78,7 @@
           "$ref": "../schema/manifest.schema.json#/$defs/save_name"
         },
         "holds": {
-          "description": "For a disk: data, the disk holding the world's data volume, with less than the 1 GiB a restore keeps free, so a restore of that world is refused; backups, the disk holding the world's backups folder, with less than the 1 GiB a runtime keeps free when it takes a backup, so its runtime takes none; with more, a backup can still be refused for a large save, so no entry does not prove backups run. Each 1 GiB is the control plane's own threshold, which a test holds equal to the runtime's reserve.",
+          "description": "For a disk: data, the disk holding the world's data volume, with less than the 1 GiB a restore keeps free, so a restore of that world is refused; backups, the disk holding the world's backups folder, with less than the 1 GiB a runtime keeps free when it takes a backup, so its runtime takes none; with more, a backup can still be refused for a large save, so no entry does not prove backups run. Each 1 GiB is the reserve that world's runtime reported for that disk.",
           "enum": ["data", "backups"]
         }
       },

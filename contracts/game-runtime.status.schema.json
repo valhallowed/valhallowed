@@ -89,10 +89,14 @@
       }
     },
     "disk": {
-      "description": "The free bytes of the disks the runtime writes to, as it last measured them: the host check judges them (docs/architecture.md, Host check). Absent until the runtime has measured one, never reported for a disk it could not measure, and dropped once a measurement has hung through three reports, since an old reading would hide a disk filling up.",
+      "description": "The free bytes of the disks the runtime writes to, as it last measured them, each beside the free bytes the runtime keeps there: the host check judges a disk against that reserve (docs/architecture.md, Host check). Absent until the runtime has measured one, never reported for a disk it could not measure, and dropped once a measurement has hung through three reports, since an old reading would hide a disk filling up.",
       "type": "object",
       "additionalProperties": false,
       "minProperties": 1,
+      "dependentRequired": {
+        "data_reserve_b": ["data_free_b"],
+        "backups_reserve_b": ["backups_free_b"]
+      },
       "properties": {
         "data_free_b": {
           "description": "Free bytes on the disk holding the world's data volume: its save, the server install and the copy a restore stages.",
@@ -101,6 +105,16 @@
         },
         "backups_free_b": {
           "description": "Free bytes on the disk holding the world's backups folder.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "data_reserve_b": {
+          "description": "The free bytes the runtime keeps on the disk holding the data volume: it refuses a restore that would leave less. Present only with data_free_b. Absent from a runtime that names none, so its data disk is not judged.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "backups_reserve_b": {
+          "description": "The free bytes the runtime keeps on the disk holding the backups folder: it takes no backup that would leave less. Present only with backups_free_b. Absent from a runtime that names none, so its backups disk is not judged.",
           "type": "integer",
           "minimum": 0
         }
