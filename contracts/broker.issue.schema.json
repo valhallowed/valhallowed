@@ -64,14 +64,14 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 200,
-      "not": { "pattern": "[<>\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]" }
+      "not": { "pattern": "[<>\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ufeff]" }
     },
     "detail": {
       "description": "Why, for the audit and the log: 1 to 200 characters, counted as Unicode code points, in one line, with the same characters barred as in text.",
       "type": "string",
       "minLength": 1,
       "maxLength": 200,
-      "not": { "pattern": "[<>\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]" }
+      "not": { "pattern": "[<>\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ufeff]" }
     },
     "time": {
       "description": "A UTC time to the second, written YYYY-MM-DDThh:mm:ssZ with a valid month, day, hour, minute and second.",

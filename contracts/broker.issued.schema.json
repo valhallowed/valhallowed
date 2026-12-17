@@ -26,7 +26,7 @@
         },
         "detail": { "$ref": "broker.issue.schema.json#/$defs/detail" },
         "whisper": {
-          "description": "The whisper to answer the player with, which the plugin sends as given. It is present exactly when the issuer is a player and absent otherwise.",
+          "description": "The whisper to answer the player with, which the plugin sends as given. It is present exactly when the issuer is a player and absent otherwise, as for a request whose issuer cannot be read.",
           "$ref": "broker.issue.schema.json#/$defs/text"
         }
       }
