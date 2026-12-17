@@ -3,13 +3,14 @@ import io
 import json
 import shutil
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from vhd_control import client, layout
-from vhd_control.apply import MAKE_BACKUP_FOLDERS, WAIT_TIMEOUT_S, Apply, Refused
+from vhd_control.apply import MAKE_BACKUP_FOLDERS, WAIT_TIMEOUT_S, Apply, Refused, inspect_host
 from vhd_control.daemon import Daemon
 from vhd_control.docker import DockerError
 from vhd_control.manifest import Limits, load
@@ -332,8 +333,23 @@ def test_one_run_makes_every_worlds_log_folder_as_the_runtime_user_in_the_logs_v
         "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "mkdir",
         "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
         "--volume", "valhallowed_logs:/logs",
-        IMAGES["game-runtime"], "-p", "-m", "755", f"/logs/{ASHWAKE}", f"/logs/{MEADOWFOLD}",
+        IMAGES["game-runtime"], "-p", "-m", "755", "/logs", f"/logs/{ASHWAKE}", f"/logs/{MEADOWFOLD}",
     ]  # fmt: skip
+
+
+def test_the_log_folder_container_runs_even_with_no_world(setup: Setup) -> None:
+    setup.apply()
+    setup.docker.prepared.clear()
+    host = inspect_host(setup.docker, "c0ffee", setup.install, "apply")
+    generation = reconcile(load(setup.install, SCHEMAS), None)
+
+    Apply(
+        install=setup.install, generations=setup.volume, control_dir=setup.control, schemas=SCHEMAS,
+        docker=setup.docker, status=setup.status, hostname="c0ffee", out=setup.out,
+    )._make_log_folders(host, replace(generation, children={}))  # fmt: skip
+
+    (run,) = [args for args in setup.docker.prepared if args[0] == "run"]
+    assert run[-5:] == [IMAGES["game-runtime"], "-p", "-m", "755", "/logs"]
 
 
 def test_each_world_mounts_only_its_own_log_folder_and_the_control_plane_reads_them_all(setup: Setup) -> None:

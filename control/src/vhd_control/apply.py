@@ -178,27 +178,30 @@ class Apply:
         the game runtime's image makes them all, as that image's own user, who owns the volume's
         root because the image's /logs is the user's and a new volume takes it on this first
         mount, as the data volume takes /data. The folder is readable by anyone, since the control
-        plane runs as the install folder's owner and reads it. Safe to repeat. The data layer's
-        services have no folder yet."""
+        plane runs as the install folder's owner and reads it. The run is made even with no world,
+        so the volume's first mount is always this image's /logs. Safe to repeat. Only worlds'
+        folders are made here: the volume's root belongs to this image's user, and no other
+        image's user can make a folder in it."""
         volume = f"{host.project}_{layout.LOGS_VOLUME}"
         labels = [f"{PROJECT_LABEL}={host.project}", f"{VOLUME_LABEL}={layout.LOGS_VOLUME}"]
         try:
             self.docker.output(["volume", "create", *(f"--label={label}" for label in labels), volume])
-            if generation.children:
-                self.docker.output(
-                    [
-                        "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "mkdir",
-                        *LOCKED_DOWN_FLAGS,
-                        "--volume", f"{volume}:{layout.LOGS}",
-                        host.images[GAME_RUNTIME_IMAGE], "-p", "-m", "755",
-                        *(f"{layout.LOGS}/{cid}" for cid in sorted(generation.children)),
-                    ]
-                )  # fmt: skip
+            self.docker.output(
+                [
+                    "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "mkdir",
+                    *LOCKED_DOWN_FLAGS,
+                    "--volume", f"{volume}:{layout.LOGS}",
+                    # The root first, so a run with no world still has an operand.
+                    host.images[GAME_RUNTIME_IMAGE], "-p", "-m", "755", str(layout.LOGS),
+                    *(f"{layout.LOGS}/{cid}" for cid in sorted(generation.children)),
+                ]
+            )  # fmt: skip
         except DockerError as error:
             raise Refused(
                 f"vhd apply could not make the worlds' log folders ({error}). Nothing was applied. Check that "
-                f"Docker can run the game runtime image, and that no world's folder in the install's "
-                f"{layout.LOGS_VOLUME} volume is a file; then run vhd apply again."
+                f"Docker can run the game runtime image, that the install's {layout.LOGS_VOLUME} volume's root is "
+                "owned by the runtime's user (a volume another container mounted first is not), and that no "
+                "world's folder in it is a file; then run vhd apply again."
             ) from error
 
     def _make_backup_folders(self, host: Host, generation: Generation) -> None:
