@@ -173,10 +173,11 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
     (§ Game runtimes, Backups). A backups folder with more can still be too
     full for the next copy, so no warning does not prove backups run. A data
     volume with less than 1 GiB free means a restore of that world is refused:
-    it stages the backup there and keeps 1 GiB free. The control plane holds
-    these two 1 GiB thresholds as its own, and a test holds both equal to the
-    runtime's reserve. The check cannot size a save, so it warns only where
-    those have already failed. A world whose runtime has stopped, or has not
+    it stages the backup there and keeps 1 GiB free. Each runtime reports the
+    reserve it keeps beside each free reading, and the control plane judges a
+    disk against that, holding no threshold of its own. A runtime that reports
+    free bytes with no reserve has no warning for that disk. The check cannot
+    size a save, so it warns only where those have already failed. A world whose runtime has stopped, or has not
     reported for three of its intervals, has no reading, so it has no disk
     warning either, and neither has a world the manifest dropped while its
     container runs on until `vhd apply`. A runtime measures both disks off its
