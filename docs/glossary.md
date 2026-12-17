@@ -133,8 +133,8 @@ restore is asked for, so no empty world is made in its place.
 
 **Host check** — The control plane's comparison of what the manifest asks for
 with what the host has: the worlds' resource limits added up against the host's
-memory and CPUs, and each world's free disk, which its runtime reports, against
-what its backups and a restore need. A shortfall is a warning in status, never
+memory and CPUs, and each world's free disk against the reserve its runtime
+keeps there, both as its runtime reports them. A shortfall is a warning in status, never
 a silent failure, and never stops a world. A port already taken shows at
 `vhd apply`, which is what publishes ports.
 

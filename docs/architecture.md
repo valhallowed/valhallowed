@@ -167,21 +167,23 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
     the copy a restore stages, and of the disk holding its backups folder.
     Each world is judged on its own readings, so two worlds on one disk warn
     twice, and free space is read where each world writes, so a pool that
-    shares free space between folders is read correctly. A backups folder with
-    less than 1 GiB free means that world's runtime takes no backup: it takes
-    no copy that would leave less than 1 GiB free, the save's size counted
-    (§ Game runtimes, Backups). A backups folder with more can still be too
-    full for the next copy, so no warning does not prove backups run. A data
-    volume with less than 1 GiB free means a restore of that world is refused:
-    it stages the backup there and keeps 1 GiB free. The control plane holds
-    these two 1 GiB thresholds as its own, and a test holds both equal to the
-    runtime's reserve. The check cannot size a save, so it warns only where
-    those have already failed. A world whose runtime has stopped, or has not
-    reported for three of its intervals, has no reading, so it has no disk
-    warning either, and neither has a world the manifest dropped while its
-    container runs on until `vhd apply`. A runtime measures both disks off its
-    loop and drops its reading once a measurement has hung through three
-    reports, since an old reading would hide a disk filling up.
+    shares free space between folders is read correctly. Each runtime reports,
+    beside each free reading, the reserve it keeps on that disk, 1 GiB in this
+    release, and the control plane judges the disk against that, holding no
+    threshold of its own; a runtime that reports free bytes with no reserve has
+    no warning for that disk. A backups folder with less free than its reserve
+    means that world's runtime takes no backup: it takes no copy that would
+    leave less than the reserve free, the save's size counted (§ Game runtimes,
+    Backups). A backups folder with more can still be too full for the next
+    copy, so no warning does not prove backups run. A data volume with less
+    free than its reserve means a restore of that world is refused: it stages
+    the backup there and keeps the reserve free. The check cannot size a save,
+    so it warns only where those have already failed. A world whose runtime has
+    stopped, or has not reported for three of its intervals, has no reading,
+    so it has no disk warning either, and neither has a world the manifest
+    dropped while its container runs on until `vhd apply`. A runtime measures
+    both disks off its loop and drops its reading once a measurement has hung
+    through three reports, since an old reading would hide a disk filling up.
 
   Ports show where they are published: a port already taken on the host fails
   that `vhd apply`, and Compose names it. An install that has run comes back
