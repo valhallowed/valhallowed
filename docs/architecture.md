@@ -695,6 +695,14 @@ What any design here must respect about the game.
 - A player's position has two sources on the server: the character's object,
   which the server holds as part of the world, and a reference position the
   client reports on its own. Telemetry takes the object's.
+- A dedicated server's memory and CPU, measured in December 2026 on three
+  servers with no players online, sampled every five minutes for two days
+  from each container's control group: resident memory, page cache apart, of
+  0.9 to 2.95 GiB, and 0.14 to 0.36 of a CPU. The same servers had been played
+  from July to November 2026, up to three players at once, under a 6 GiB, 2-CPU
+  limit that let them swap: none was killed for memory, and each had swapped
+  out up to 0.9 GiB since its container last started. A container's own peak
+  memory counts page cache, so it reads as the limit it runs under.
 - Prefab names must be verified against live world data, never assumed.
 - A save parser fails closed outside the version range it was validated
   against.
