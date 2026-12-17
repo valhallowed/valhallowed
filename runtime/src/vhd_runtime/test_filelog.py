@@ -2,8 +2,10 @@ import io
 import logging
 import signal
 import stat
-from collections.abc import Iterator
-from logging.handlers import RotatingFileHandler
+import threading
+import time
+from collections.abc import Callable, Iterator
+from logging.handlers import QueueListener, RotatingFileHandler
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,19 @@ import pytest
 from vhd_runtime import __main__ as entry
 from vhd_runtime import filelog
 from vhd_runtime.supervisor import Paths
+
+
+def eventually(check: Callable[[], bool]) -> bool:
+    """Whether check holds within a few seconds: the file is written on a thread of its own."""
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            if check():
+                return True
+        except FileNotFoundError:
+            pass
+        time.sleep(0.01)
+    return False
 
 
 @pytest.fixture
@@ -27,13 +42,15 @@ def logger() -> Iterator[logging.Logger]:
 
 def test_a_line_is_one_event_and_the_file_is_readable_by_every_user(tmp_path: Path, logger: logging.Logger) -> None:
     path = tmp_path / "child.log"
-    assert filelog.attach(path, logger)
+    listener = filelog.attach(path, logger)
+    assert listener is not None
 
     try:
         raise RuntimeError("first line\nsecond line")
     except RuntimeError:
         logger.exception("a pass failed")
     logger.info("settings read")
+    listener.stop()
 
     lines = path.read_text().splitlines()
     assert "vhd-runtime ERROR a pass failed\\nTraceback (most recent call last):\\n" in lines[0]
@@ -48,10 +65,12 @@ def test_a_log_file_rotates_at_its_bound_and_keeps_one_before_it(
 ) -> None:
     monkeypatch.setattr(filelog, "LOG_FILE_MAX_BYTES", 1000)
     path = tmp_path / "child.log"
-    filelog.attach(path, logger)
+    listener = filelog.attach(path, logger)
+    assert listener is not None
 
     for number in range(100):
         logger.info("event %03d %s", number, "x" * 40)
+    listener.stop()
 
     assert sorted(p.name for p in tmp_path.iterdir()) == ["child.log", "child.log.1"]
     assert path.stat().st_size <= 1000
@@ -64,7 +83,7 @@ def test_a_file_that_cannot_be_written_leaves_logging_to_docker(tmp_path: Path, 
     docker = io.StringIO()
     logger.addHandler(logging.StreamHandler(docker))
 
-    assert not filelog.attach(tmp_path / "missing" / "child.log", logger)
+    assert filelog.attach(tmp_path / "missing" / "child.log", logger) is None
     logger.info("still running")
 
     assert "cannot be written" in docker.getvalue()
@@ -89,13 +108,76 @@ def test_the_supervisor_writes_its_log_file_in_its_folder(tmp_path: Path, monkey
     monkeypatch.setattr(entry, "Reader", lambda generation, contracts: object())
     monkeypatch.setattr(entry, "Supervisor", Stub)
     monkeypatch.setattr(signal, "signal", lambda signum, handler: None)
+    started: list[QueueListener] = []
+    start = filelog.start
+
+    def spy(handler: logging.Handler, logger: logging.Logger) -> QueueListener:
+        started.append(start(handler, logger))
+        return started[-1]
+
+    monkeypatch.setattr(filelog, "start", spy)
     root = logging.getLogger()
     monkeypatch.setattr(root, "level", logging.INFO)
     before = list(root.handlers)
     try:
         assert entry.supervise() == 0
-        assert "vhd-runtime INFO running" in (tmp_path / "child.log").read_text()
+        assert eventually(lambda: "vhd-runtime INFO running" in (tmp_path / "child.log").read_text())
     finally:
+        for listener in started:
+            listener.stop()
         for handler in root.handlers[len(before) :]:
             root.removeHandler(handler)
             handler.close()
+
+
+def test_a_stalled_file_never_holds_up_the_logger_and_the_drops_are_counted_and_reported(
+    logger: logging.Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+    written: list[str] = []
+
+    class Stalled(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            release.wait(10)
+            written.append(record.getMessage())
+
+    monkeypatch.setattr(filelog, "DROP_REPORT_S", 0)
+    listener = filelog.start(Stalled(), logger, capacity=5)
+    began = time.monotonic()
+    for number in range(100):
+        logger.info("line %d", number)
+
+    assert time.monotonic() - began < 2
+    release.set()
+    assert eventually(lambda: any("log lines dropped" in line for line in written) or len(written) > 5)
+    logger.info("after")
+    assert eventually(lambda: any("log lines dropped" in line for line in written))
+    listener.stop()
+    assert sum(int(line.split()[0]) for line in written if line.endswith("log lines dropped")) >= 90
+
+
+class _Broken:
+    def write(self, text: str) -> None:
+        raise OSError("disk gone")
+
+    def flush(self) -> None:
+        raise OSError("disk gone")
+
+    def close(self) -> None:
+        pass
+
+
+def test_a_file_that_fails_to_write_warns_once_to_standard_error(
+    tmp_path: Path, logger: logging.Logger, capsys: pytest.CaptureFixture[str]
+) -> None:
+    listener = filelog.attach(tmp_path / "out.log", logger)
+    assert listener is not None
+    handler = listener.handlers[0]
+    assert isinstance(handler, RotatingFileHandler)
+    handler.close()
+    handler.stream = _Broken()  # type: ignore[assignment]
+    for number in range(3):
+        logger.info("line %d", number)
+    listener.stop()
+
+    assert capsys.readouterr().err.count("cannot be written") == 1

@@ -181,23 +181,31 @@ def launch(command: list[str], env: dict[str, str], cwd: Path) -> Process:
     )
     if process.stdout is None:
         raise RuntimeError("the game's output pipe is missing")
-    secret = command[command.index("-password") + 1] if "-password" in command else None
+    # The password as given on the command line: an escaped or quoted form of it is not redacted.
+    flag = command.index("-password") if "-password" in command else -1
+    secret = command[flag + 1].encode() if 0 <= flag < len(command) - 1 else None
     threading.Thread(target=forward_output, args=(process.stdout, secret), name="game-output", daemon=True).start()
     return process
 
 
-def forward_output(stream: IO[bytes], secret: str | None) -> None:
+def forward_output(stream: IO[bytes], secret: bytes | None) -> None:
     """Log each line of the stream as one event, until it ends. A line over GAME_LINE_MAX bytes is cut
-    and says so; the world's password never appears in one, nor does a part of it at the cut."""
+    and says so. The password is removed from the bytes before they are decoded or any character
+    is replaced, so none of it, nor a part of it at the cut, appears in a line."""
     while raw := stream.readline(GAME_LINE_MAX):
         cut = len(raw) == GAME_LINE_MAX and not raw.endswith(b"\n")
-        while cut and (rest := stream.readline(GAME_LINE_MAX)) and not rest.endswith(b"\n"):
-            pass
-        line = GAME_UNPRINTABLE.sub("?", raw.decode("utf-8", "replace").rstrip("\r\n"))
+        if cut:
+            # A line of exactly the bound is not cut: the newline or the stream's end follows.
+            rest = stream.readline(GAME_LINE_MAX)
+            cut = rest not in (b"", b"\n")
+            while rest and not rest.endswith(b"\n"):
+                rest = stream.readline(GAME_LINE_MAX)
+        raw = raw.rstrip(b"\r\n")
         if secret:
-            line = line.replace(secret, "***")
+            raw = raw.replace(secret, b"***")
             if cut:
-                line = line[: max(0, len(line) - len(secret) + 1)]
+                raw = raw[: max(0, len(raw) - len(secret) + 1)]
+        line = GAME_UNPRINTABLE.sub("?", raw.decode("utf-8", "replace"))
         _log.info("game: %s%s", line, " [cut]" if cut else "")
 
 

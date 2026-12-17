@@ -2,6 +2,7 @@ import errno
 import io
 import itertools
 import json
+import logging
 import os
 import shutil
 import signal
@@ -18,7 +19,7 @@ from urllib.error import URLError
 
 import pytest
 
-from vhd_runtime import backups, generation, restore, status, steam, supervisor, transfer
+from vhd_runtime import backups, filelog, generation, restore, status, steam, supervisor, transfer
 from vhd_runtime.generation import Reader, validator
 from vhd_runtime.supervisor import DISK_STALE_REPORTS, Clock, Paths, Supervisor
 from vhd_runtime.test_backups import RECORD, write_save
@@ -2397,8 +2398,49 @@ def test_a_game_output_line_is_bounded_and_a_cut_never_leaves_a_part_of_the_pass
     caplog.set_level("INFO", logger="vhd_runtime.supervisor")
     secret = "hunter2"  # noqa: S105 - a stand-in
     long = b"x" * (supervisor.GAME_LINE_MAX - 3) + secret.encode() + b"y" * 100
-    supervisor.forward_output(io.BytesIO(long + b"\nnext\x1b[0m\r\nlast"), secret)
+    supervisor.forward_output(io.BytesIO(long + b"\nnext\x1b[0m\r\nlast"), secret.encode())
 
     # The kept start ends inside the password, so as many characters as a part of it can be are dropped.
     cut = "x" * (supervisor.GAME_LINE_MAX - (len(secret) - 1))
     assert caplog.messages == [f"game: {cut} [cut]", "game: next?[0m", "game: last"]
+
+
+def test_a_stalled_log_file_never_holds_up_the_games_output_reader() -> None:
+    release = threading.Event()
+
+    class Stalled(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            release.wait(10)
+
+    listener = filelog.start(Stalled(), supervisor._log, capacity=5)
+    try:
+        reader = threading.Thread(
+            target=supervisor.forward_output, args=(io.BytesIO(b"line\n" * 200), None), daemon=True
+        )
+        reader.start()
+        reader.join(5)
+
+        assert not reader.is_alive()
+    finally:
+        release.set()
+        listener.stop()
+        supervisor._log.removeHandler(next(h for h in supervisor._log.handlers if isinstance(h, filelog._Queue)))
+
+
+def test_a_password_is_removed_before_a_byte_that_would_be_replaced_can_split_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    secret = "pa\x07ssé"  # noqa: S105 - a stand-in, with a control character and a multibyte one
+    line = f"joined with {secret} ok".encode()
+    supervisor.forward_output(io.BytesIO(line + b"\n"), secret.encode())
+
+    assert caplog.messages == ["game: joined with *** ok"]
+
+
+def test_a_line_of_exactly_the_bound_is_not_cut_and_a_longer_one_is(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    exact = b"x" * supervisor.GAME_LINE_MAX
+    supervisor.forward_output(io.BytesIO(exact + b"\n" + exact + b"\n" + exact + b"y\nend"), None)
+
+    assert [m.endswith("[cut]") for m in caplog.messages] == [False, False, True, False]
