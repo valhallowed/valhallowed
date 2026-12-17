@@ -209,6 +209,22 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   trusts source addresses, which holds because no child has the capability to
   forge one. The admin console will put the control API on the host's loopback
   unless the manifest opens it, once its authentication is settled (O14).
+- **Logs.** Each child writes its log twice: to Docker, as any container does,
+  and to a log file of its own in the install's `logs` volume, in a folder
+  named for the child. A child mounts only its own folder, writable; the
+  control plane mounts the whole volume read-only, so it reads every child's
+  log with no Docker socket (G13), and the CLI, the TUI and the admin console
+  read the same lines through the control API (`GET /logs`, `vhd logs`). A log
+  file is bounded: at 8 MiB the child starts a new one and keeps one before
+  it, so a child's log never holds more than 16 MiB on the volume. A request
+  names one world or service and how many of its newest lines, at most 1000;
+  one for a child with no log yet answers with none. A log line is one event,
+  and never carries a secret. Writing the file is an observation: a child that
+  cannot write it keeps running and keeps logging to Docker. `vhd apply`
+  makes each child's folder, as its own user, before the child first mounts
+  it, as it makes a world's map export directory. A game runtime's log is its
+  supervisor's, which carries the game server's own output. The control plane
+  keeps its own log the same way, in its own volume, and serves it alike.
 - **Failure domain.** Needed to start or change an install, not to keep it
   running. If it stops at steady state, children keep running on the last good
   generation.
@@ -483,6 +499,44 @@ markers and journal entries are records, never commands.
 - **Intake knows a world by its address.** It attributes a batch to the world
   whose container sent it, as the control plane's status listener does. No
   child can forge its address on the install network, so worlds hold no token.
+- **The broker creates every command.** It is a data-layer service of its own
+  (G14), from the data-layer image, with its own database role (B4). A
+  command's row is both its place in its world's queue and its audit: who
+  issued it, for which world and which player if any, its verb and
+  arguments, its idempotency key, when it was issued, handed over and
+  finished, and its outcome with why. Only the broker writes it. The plugin reports each outcome
+  to the broker, never to the database.
+- **A world takes its commands by polling.** The plugin asks the broker for its
+  world's commands each poll interval and reports each outcome; the game
+  runtime listens on nothing new. The broker knows a world by its address, as
+  intake does, and hands a world only its own commands, oldest first. A command
+  not handed over within its time limit expires, so a world that was down does
+  not run a backlog when it returns.
+- **Issuers ask; the broker decides.** An issuer asks for a command and the
+  broker creates it or refuses it. A player's chat command is issued by the
+  plugin for that player (B10), which parses it and holds each player to a
+  rate. The web map's chat sends (B6), the chat relay (B8) and operator actions
+  issue through the broker as they are built. A world has one budget of
+  commands per minute, which every issuer shares, so no issuer can flood a
+  world. The reply to a player's own command, a banner or a whisper, is part of
+  that command, so a player is answered by the plugin that ran or refused it.
+- **Commands fail closed.** A verb that is not allow-listed or is switched off,
+  a malformed command or argument, an issuer over its rate, a world over its
+  budget, a target player who is not in the world, and a replayed idempotency
+  key are each refused, and the refusal is audited with why. The broker sets
+  each key; the plugin keeps the keys it has run for a bounded window and runs
+  none twice. A broker that is down creates nothing: the game runs on, and a
+  player's chat command is answered that commands are unavailable.
+- **Verbs are tiered by consequence.** Cosmetic: a banner or a whisper.
+  Owner-routed: a change the game guards, sent to the peer that owns its
+  target. Unguarded: a change the game applies with no check, such as a
+  teleport, where the broker's rules are the only guard. Creation: spawning,
+  which also takes quantity limits. In-game commands are a capability, off by
+  default, with settings in `[commands]`. Switched on, its cosmetic verbs run;
+  each verb of a higher tier has a switch of its own, also off by default. The
+  first release's verb moves a player: a player's `!t <x> <z>` teleports them
+  to those coordinates, with the banner and whisper replies it needs. Markers,
+  `!t <marker>` and the journal are records (B6), and come with sign-in.
 - **The database applies the schema.** At each start, and again on a
   generation whose passwords changed, it applies the schema, roles and grants in
   one transaction, then sets every role's password from its secrets. At a start
@@ -519,14 +573,14 @@ boundary, and every boundary follows one standard. Each contract lives in
 | I0 | Ingress | Manifest, secrets, operator actions into the control plane | Manifest schema, secrets schema; the control API, or for an import or an export its CLI, `vhd`, which validates an import's save through the game runtime's image, run sandboxed (G6, B13) | Reject whole; the last good generation keeps running |
 | B1 | Control plane → children | Effective configuration and scoped secrets; status back | Generation schema | The child keeps its last good generation |
 | B2 | Plugin → intake | Telemetry events | Event schema | Fail soft |
-| B3 | Broker ↔ plugin | Commands and their outcomes | Command verbs, limits, idempotency key | Fail closed |
+| B3 | Broker ↔ plugin | Commands and their outcomes | Command contract, owned by the broker: verbs and their arguments, idempotency key, outcomes; the plugin polls for its world's commands and reports each outcome | Fail closed: refused and audited |
 | B4 | Services → database | Reads and writes | Schema owned by the data layer; one role per service | The capability degrades; nothing else migrates the schema |
 | B5 | Plugin → world render | The map export, in the directory the plugin config names (B12) | Map export schema, with the raster's layout | The web map keeps its last good render |
 | B6 | Web map → data | Reads, record writes, chat sends | Read-only role, record constraints, chat-scoped token through the broker | The web map stays read-only |
 | B7 | Assistant → LLM provider | World digest and question; answer | Provider adapter with timeout and budget | The assistant reports itself unavailable |
 | B8 | Chat relay ↔ chat service | Events out; commands in | Adapter; inbound authors allow-listed; commands go through the broker | The relay switches off; the game is unaffected |
 | B9 | Web map ↔ Steam | Sign-in | OpenID; server-side sessions | The web map stays public and read-only |
-| B10 | Players → game runtime | Game traffic and chat lines | Game protocol (not ours); chat commands parsed and rate-limited by the plugin, issued through the broker | The command is refused and audited |
+| B10 | Players → game runtime | Game traffic and chat lines | Game protocol (not ours); chat commands parsed and rate-limited by the plugin, which owns their syntax, and issued through the broker (B3) | The command is refused and audited, and the player is answered |
 | B11 | Players → web map | Web requests | Web map API schemas (live players; worlds and their render geometry); identity from the session only | The request is rejected; while the web map cannot read the database, the live players answer 503, and the worlds and their renders are still served |
 | B12 | Supervisor ↔ plugin | The plugin's generated config; the world status file back | Plugin config schema, world status schema | The report counts as absent, and world truth decides what that means for the world |
 | B13 | Game runtime image → `vhd`, and into the backups | An import's backup, and an import's or an export's result, from the one-off container `vhd` runs it in | Backup record schema, import and export result schema | Output that breaks it, or none, counts as refused; an import cut short after naming its backup may have kept it, and the world's backups then list it |
@@ -616,7 +670,10 @@ Follows from G4 and G12.
    is already built comes first; the rest lands with the capability or
    control-plane work that keeps it, before that work's code.
 4. **Capabilities, one release at a time,** each passing its acceptance
-   material and each shipping with its bring-your-own settings (G3).
+   material and each shipping with its bring-your-own settings (G3). In-game
+   commands lead them, from the broker and a player's first teleport, since
+   the web map's chat, the chat relay and the assistant all issue through the
+   broker.
 5. **Control-plane work, one release at a time, beside the capabilities:**
    operator actions (world import and export, backups, logs), the update policy,
    the host check, exposure profiles, each world's resource limits, the TUI and
@@ -624,7 +681,8 @@ Follows from G4 and G12.
    history cannot move onto an install without them. Each world's resource
    limits and the host check follow, so an install with several worlds can
    trust its bounds; logs, exposure profiles, the TUI and the admin console
-   come after them. Importing a pre-1.0 save
+   come after them, logs first, beside the broker, and exposure profiles once
+   O12 is settled. Importing a pre-1.0 save
    follows, once the game facts it rests on are settled on a real server: the
    save's files, which save loads when both formats exist, and whether the
    server converts and removes the pre-1.0 one.
