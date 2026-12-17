@@ -80,9 +80,9 @@ class Install:
         pending: dict[str, object] | None = status["worlds"][world].get("pending")
         return pending
 
-    def disk(self, world: str, **free_b: int) -> None:
-        """The world's runtime reports the free bytes of its disks."""
-        self.book.record({"contract": 1, "generation": 1, "world": world, "state": "running", "disk": dict(free_b)})
+    def disk(self, world: str, **bytes_b: int) -> None:
+        """The world's runtime reports its disks: their free bytes and the reserve it keeps."""
+        self.book.record({"contract": 1, "generation": 1, "world": world, "state": "running", "disk": dict(bytes_b)})
 
     def players(self, world: str, players: int) -> None:
         self.book.record({"contract": 1, "generation": 1, "world": world, "state": "running", "players": players})
@@ -244,25 +244,30 @@ def test_a_shortfall_clears_once_the_manifest_asks_for_less(install: Install) ->
 
 
 def test_a_world_reporting_its_disks_short_is_named_per_disk_and_the_others_are_not(install: Install) -> None:
-    install.disk("Meadowfold", data_free_b=2**30 - 1, backups_free_b=100)
-    install.disk("Ashwake", data_free_b=2**30, backups_free_b=2**40)
+    install.disk("Meadowfold", data_free_b=2**30 - 1, data_reserve_b=2**30, backups_free_b=100, backups_reserve_b=2**31)
+    install.disk("Ashwake", data_free_b=2**30, data_reserve_b=2**30, backups_free_b=2**40, backups_reserve_b=2**30)
     assert shortfalls(install) == [
         {"kind": "disk", "world": "Meadowfold", "holds": "data", "asked": 2**30, "has": 2**30 - 1},
-        {"kind": "disk", "world": "Meadowfold", "holds": "backups", "asked": 2**30, "has": 100},
+        {"kind": "disk", "world": "Meadowfold", "holds": "backups", "asked": 2**31, "has": 100},
     ]
-    install.disk("Meadowfold", data_free_b=2**30, backups_free_b=2**30)
+    install.disk("Meadowfold", data_free_b=2**30, data_reserve_b=2**30, backups_free_b=2**31, backups_reserve_b=2**31)
     assert shortfalls(install) == []
 
 
 def test_a_world_with_no_current_reading_has_no_disk_warning(install: Install) -> None:
     # Ashwake has not reported, and Meadowfold reported a disk and then went silent.
-    install.disk("Meadowfold", data_free_b=0, backups_free_b=0)
+    install.disk("Meadowfold", data_free_b=0, data_reserve_b=1, backups_free_b=0, backups_reserve_b=1)
     assert len(shortfalls(install)) == 2
     install.clock += 16
     assert shortfalls(install) == []
     # Reporting again, but of one disk alone.
-    install.disk("Meadowfold", backups_free_b=0)
+    install.disk("Meadowfold", backups_free_b=0, backups_reserve_b=1)
     assert [found["holds"] for found in shortfalls(install)] == ["backups"]
+
+
+def test_a_world_whose_runtime_names_no_reserve_has_no_disk_warning(install: Install) -> None:
+    install.disk("Meadowfold", data_free_b=0, backups_free_b=0)
+    assert shortfalls(install) == []
 
 
 def test_a_backups_change_reaches_a_world_with_players_online(install: Install) -> None:

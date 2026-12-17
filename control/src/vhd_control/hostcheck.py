@@ -15,13 +15,6 @@ from typing import Any
 from vhd_control.manifest import Limits
 
 MEMINFO = Path("/proc/meminfo")
-# What a world's backups folder must keep free: a runtime takes no backup that would leave less
-# (runtime/src/vhd_runtime/backups.py, RESERVE, which a test holds this equal to), so below it that
-# world's runtime takes none.
-BACKUPS_MIN_FREE_B = 1 << 30
-# What a world's data volume must keep free: a restore stages its backup there and is refused when it
-# would leave less (runtime/src/vhd_runtime/restore.py, stage), so below it no restore can run.
-DATA_MIN_FREE_B = 1 << 30
 
 
 @dataclass(frozen=True)
@@ -52,17 +45,16 @@ def shortfalls(limits: Iterable[Limits], reading: Reading) -> list[dict[str, obj
 
 
 def disk_shortfalls(reports: Mapping[str, Mapping[str, Any] | None]) -> list[dict[str, object]]:
-    """Each disk a world's runtime reports with less free than that world needs, by world. A world
-    whose report is None, or lacks a disk's reading, has no entry for it."""
+    """Each disk a world's runtime reports with less free than the reserve it reports for that disk,
+    by world. A world whose report is None, or lacks a disk's free bytes or its reserve, has no
+    entry for it."""
     found: list[dict[str, object]] = []
     for world, report in sorted(reports.items()):
         disk = (report or {}).get("disk", {})
-        for holds, key, asked in (
-            ("data", "data_free_b", DATA_MIN_FREE_B),
-            ("backups", "backups_free_b", BACKUPS_MIN_FREE_B),
-        ):
-            if key in disk and disk[key] < asked:
-                found.append({"kind": "disk", "world": world, "holds": holds, "asked": asked, "has": disk[key]})
+        for holds in ("data", "backups"):
+            free, asked = disk.get(f"{holds}_free_b"), disk.get(f"{holds}_reserve_b")
+            if free is not None and asked is not None and free < asked:
+                found.append({"kind": "disk", "world": world, "holds": holds, "asked": asked, "has": free})
     return found
 
 
