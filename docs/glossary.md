@@ -138,6 +138,10 @@ what its backups and a restore need. A shortfall is a warning in status, never
 a silent failure, and never stops a world. A port already taken shows at
 `vhd apply`, which is what publishes ports.
 
+**Idempotency key** — The key the broker gives each command. The plugin keeps
+the keys it has run for a bounded window and runs no key twice, so a command
+handed over again is not run again.
+
 **Import** — An operator action that takes a 1.0+ save the server manager put
 in the install folder, validates it, keeps it as a backup of its world and
 restores it. `vhd import` runs the game runtime's image to validate and keep
@@ -153,6 +157,10 @@ by Compose as one project.
 **Intake** — The data-layer service that receives telemetry from the plugin
 (B2) and persists it.
 
+**Issuer** — Whatever asks the broker for a command: the plugin, for a
+player's chat command; later the web map's chat, the chat relay and operator
+actions. An issuer asks; only the broker creates the command.
+
 **Lane** — One of three isolated ways VHD runs on a host. Build makes
 artifacts, dev is a full install with a throwaway world, and consumer runs
 released artifacts only.
@@ -160,6 +168,11 @@ released artifacts only.
 **Live player** — A player in their world's newest session who has not left
 since and was seen within three position intervals. docs/architecture.md
 § Data layer says why.
+
+**Log** — A child's own lines, one event each, kept by Docker and in a bounded
+file in the install's `logs` volume, which the control plane reads and serves
+through the control API. A game runtime's log is its supervisor's, with the
+game server's output.
 
 **Manifest** — The one TOML file a server manager writes to configure an
 install. Checked against the manifest schema; never holds secrets.
@@ -318,6 +331,11 @@ from its own, or only when it next starts (`at-start`).
 **Valhallowed (VHD)** — The published product: a self-hosted Valheim server
 with the plugin, telemetry, commands and the web map, configured through one
 manifest. VHD is the short form. Home: valhallowed.com.
+
+**Verb** — What a command does, such as a banner, a whisper or a teleport.
+Each verb is allow-listed and has a tier by consequence: cosmetic,
+owner-routed, unguarded or creation. Cosmetic verbs run once in-game commands
+are switched on; each verb of a higher tier has a switch of its own.
 
 **Walking skeleton** — The first end-to-end release: built, published,
 installed from the registry on a clean host, with one live player on the web
