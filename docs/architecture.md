@@ -536,7 +536,7 @@ markers and journal entries are records, never commands.
   which also takes quantity limits. In-game commands are a capability, off by
   default, with settings in `[commands]`: `enabled`, `world_per_minute` and
   `player_per_minute`, `expire_after`, and a switch per verb in
-  `[commands.verbs]`. Switched on, its cosmetic verbs run;
+  `[commands.verbs]`. Switched on, the cosmetic verbs run;
   each verb of a higher tier has a switch of its own, also off by default. The
   first release's verb moves a player: a player's `!t <x> <z>` teleports them
   to those coordinates, with the banner and whisper replies it needs. Markers,
