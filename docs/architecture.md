@@ -146,7 +146,9 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   so a pending increase warns before `vhd apply` makes it, against the host as
   it is then. A shortfall is a warning in status, never a silent failure and
   never a reason to stop a world; it clears once the manifest asks for less or
-  the host has more. What has no reading is not checked.
+  the host has more, so a decrease, or a world the manifest dropped, clears it
+  while the old limits still run until `vhd apply`. What has no reading is not
+  checked.
   - *Memory and CPUs.* The worlds' limits (Resource limits, above), added up,
     against the host's memory and CPUs. The data layer's containers have no
     limits, so they add nothing. The control plane reads the host's from its
@@ -172,12 +174,14 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
     full for the next copy, so no warning does not prove backups run. A data
     volume with less than 1 GiB free means a restore of that world is refused:
     it stages the backup there and keeps 1 GiB free. The control plane holds
-    these two 1 GiB thresholds as its own, and a test holds the first equal to
-    the runtime's reserve. The check cannot size a save, so it warns only where
+    these two 1 GiB thresholds as its own, and a test holds both equal to the
+    runtime's reserve. The check cannot size a save, so it warns only where
     those have already failed. A world whose runtime has stopped, or has not
     reported for three of its intervals, has no reading, so it has no disk
     warning either, and neither has a world the manifest dropped while its
-    container runs on until `vhd apply`.
+    container runs on until `vhd apply`. A runtime measures both disks off its
+    loop and drops its reading once a measurement has hung through three
+    reports, since an old reading would hide a disk filling up.
 
   Ports show where they are published: a port already taken on the host fails
   that `vhd apply`, and Compose names it. An install that has run comes back
