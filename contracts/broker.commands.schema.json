@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Commands handed to a world",
-  "description": "B3: what the broker answers a world's poll, GET /commands, with: the world's commands that are still due, oldest first. A command stays due until its outcome is reported or it expires, so one whose report was lost is handed again, and the plugin refuses it as replayed. The poll has no body; the broker knows the world by the request's source address and hands it only its own commands. A command not handed over before it expires is never handed over, so a world that was down runs no backlog. Reply wording is data the broker writes, so a line is re-worded without rebuilding the plugin.",
+  "description": "B3: what the broker answers a world's poll, GET /commands, with: the world's commands that are still due, oldest first. A command stays due until its outcome is reported or it expires, so one whose report was lost is handed again, and the plugin, which keeps each key until its command expires, reports the outcome it reported first without running it again. The poll has no body; the broker knows the world by the request's source address and hands it only its own commands. A command not handed over before it expires is never handed over, so a world that was down runs no backlog. Reply wording is data the broker writes, so a line is re-worded without rebuilding the plugin.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "commands"],

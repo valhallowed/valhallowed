@@ -1,1 +1,1 @@
-{"contract": 1, "refused": {"reason": "replayed", "detail": "x"}}
+{"contract": 1, "refused": {"reason": "failed", "detail": "x"}}
