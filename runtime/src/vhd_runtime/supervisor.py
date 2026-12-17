@@ -6,9 +6,11 @@ import json
 import logging
 import os
 import random
+import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
@@ -17,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from types import FrameType
-from typing import Protocol
+from typing import IO, Protocol
 
 from jsonschema import Draft202012Validator
 
@@ -74,6 +76,13 @@ UPDATE_RETRY_MAX_S = 86400
 # How the record of a restart to update writes its time.
 RECORD_TIME = "%Y-%m-%dT%H:%M:%SZ"
 
+# A line of the game server's output is kept to this many bytes.
+GAME_LINE_MAX = 4096
+# How long the supervisor waits, once the game has exited, for its last output to be logged.
+READER_JOIN_S = 1.0
+# Control characters but the tab: a line is one event, and a terminal reads the log.
+GAME_UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
 _log = logging.getLogger(__name__)
 
 
@@ -96,6 +105,9 @@ class Paths:
     # The world's own folder of the install's backups, which vhd apply makes and mounts here:
     # control/src/vhd_control/layout.py, BACKUPS.
     backups: Path = Path("/backups")
+    # The world's own folder of the install's logs, which vhd apply makes and mounts here, and
+    # where the supervisor's log file goes: control/src/vhd_control/layout.py, LOGS.
+    logs: Path = Path("/logs")
 
     @property
     def steamcmd(self) -> Path:
@@ -163,8 +175,70 @@ class Process(Protocol):
 Launch = Callable[[list[str], dict[str, str], Path], Process]
 
 
+class Game:
+    """The game server's process, whose output a thread reads into the supervisor's log. Once its
+    exit is seen, the thread is given a moment to reach the end of the output, so the last lines
+    of a crash are logged before the supervisor goes on."""
+
+    def __init__(self, process: "subprocess.Popen[bytes]", reader: threading.Thread) -> None:
+        self._process = process
+        self._reader = reader
+
+    def _drained(self, code: int | None) -> int | None:
+        if code is not None:
+            self._reader.join(READER_JOIN_S)
+        return code
+
+    def poll(self) -> int | None:
+        return self._drained(self._process.poll())
+
+    def send_signal(self, sig: int) -> None:
+        self._process.send_signal(sig)
+
+    def kill(self) -> None:
+        self._process.kill()
+
+    def wait(self, timeout: float | None = None) -> int:
+        code = self._process.wait(timeout)
+        self._drained(code)
+        return code
+
+
 def launch(command: list[str], env: dict[str, str], cwd: Path) -> Process:
-    return subprocess.Popen(command, env=env, cwd=cwd)  # noqa: S603 - the server binary, with arguments from a validated generation
+    """Start the game server with its output, standard error included, read line by line into the
+    supervisor's log, so it reaches the log file as well as Docker, and never blocks the game."""
+    process = subprocess.Popen(  # noqa: S603 - the server binary, with arguments from a validated generation
+        command, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
+    if process.stdout is None:
+        raise RuntimeError("the game's output pipe is missing")
+    # The password as given on the command line: an escaped or quoted form of it is not redacted.
+    flag = command.index("-password") if "-password" in command else -1
+    secret = command[flag + 1].encode() if 0 <= flag < len(command) - 1 else None
+    reader = threading.Thread(target=forward_output, args=(process.stdout, secret), name="game-output", daemon=True)
+    reader.start()
+    return Game(process, reader)
+
+
+def forward_output(stream: IO[bytes], secret: bytes | None) -> None:
+    """Log each line of the stream as one event, until it ends. A line over GAME_LINE_MAX bytes is cut
+    and says so. The password is removed from the bytes before they are decoded or any character
+    is replaced, so none of it, nor a part of it at the cut, appears in a line."""
+    while raw := stream.readline(GAME_LINE_MAX):
+        cut = len(raw) == GAME_LINE_MAX and not raw.endswith(b"\n")
+        if cut:
+            # A line of exactly the bound is not cut: the newline or the stream's end follows.
+            rest = stream.readline(GAME_LINE_MAX)
+            cut = rest not in (b"", b"\n", b"\r\n")
+            while rest and not rest.endswith(b"\n"):
+                rest = stream.readline(GAME_LINE_MAX)
+        raw = raw.rstrip(b"\r\n")
+        if secret:
+            raw = raw.replace(secret, b"***")
+            if cut:
+                raw = raw[: max(0, len(raw) - len(secret) + 1)]
+        line = GAME_UNPRINTABLE.sub("?", raw.decode("utf-8", "replace"))
+        _log.info("game: %s%s", line, " [cut]" if cut else "")
 
 
 @dataclass
