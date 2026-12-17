@@ -524,10 +524,11 @@ markers and journal entries are records, never commands.
   a malformed command or argument, an issuer over its rate, a world over its
   budget, and a target player who is not in the world are each refused, and
   the refusal is audited with why. The broker sets each key; the plugin keeps
-  each key until its command expires and runs none twice: a command handed
-  again, because its report was lost, gets the outcome reported first. The
-  broker and the plugin run on one host and share its clock, so the plugin
-  keeps each key until its command's `expires_at` plus one poll interval. A
+  each key in its own storage, across restarts of its world, until its
+  command's `expires_at` plus one poll interval, and runs none twice: a
+  command handed again, because its report was lost, gets the outcome
+  reported first. The broker and the plugin run on one host and share its
+  clock. A
   broker that is down creates nothing: the game runs on, and a player's chat
   command is answered that commands are unavailable.
 - **The command contract fixes the wire.** B3 is four contracts,
@@ -550,12 +551,11 @@ markers and journal entries are records, never commands.
   issuer. An issue is not idempotent: an issuer does not retry one whose
   answer was lost, and the player is simply not answered. A refused player
   command is answered with a whisper, present exactly when the issuer is a
-  player. A banner carries no reply, and in this release a banner is only a
-  reply or an operator's, never a player's own command.
-  A command stays due until its outcome is reported or it expires, and
-  `expires_at`, which the receiver checks is after `issued_at`, bounds handing
-  over only: a handed command is never expired, once its expiry passes it is
-  not handed again, an outcome reported late for a command handed to that world
+  player, so a request whose issuer cannot be read gets none. A banner
+  carries no reply. A command is due, and handed at each poll, until its
+  outcome is reported or its `expires_at` passes, which the receiver checks
+  is after `issued_at`; that ends its being due, not the command: a handed
+  command is never expired, once its expiry passes it is not handed again, an outcome reported late for a command handed to that world
   is still accepted and recorded, and a handed command with no outcome keeps
   the state `handed`. `expired` is a state only the broker records, since a
   world is never handed a command that expired, so it appears in a command's
