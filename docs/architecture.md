@@ -225,7 +225,9 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   secret. Writing the file is an observation: a child writes it on a thread of
   its own, behind a queue of 10000 lines, so a disk that hangs costs only file
   lines, which the file counts and reports at most once a minute, and never
-  holds up the child; one that cannot write it warns once to Docker, keeps
+  holds up the child, and warns once to Docker at its first drop; a stop gives
+  the file 2 seconds to take what is queued, and the rest is lost. One that
+  cannot write it warns once to Docker, keeps
   running and keeps logging there. `vhd apply` creates the volume and makes
   each world's folder, as the runtime's own user, before the world first
   mounts it, as it makes a world's map export directory, in one one-off
