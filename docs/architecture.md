@@ -177,9 +177,9 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
     reserve it keeps beside each free reading, and the control plane judges a
     disk against that, holding no threshold of its own. A runtime that reports
     free bytes with no reserve has no warning for that disk. The check cannot
-    size a save, so it warns only where those have already failed. A world whose runtime has stopped, or has not
-    reported for three of its intervals, has no reading, so it has no disk
-    warning either, and neither has a world the manifest dropped while its
+    size a save, so it warns only where those have already failed. A world
+    whose runtime has stopped, or has not reported for three of its intervals,
+    has no reading, so it has no disk warning either, and neither has a world the manifest dropped while its
     container runs on until `vhd apply`. A runtime measures both disks off its
     loop and drops its reading once a measurement has hung through three
     reports, since an old reading would hide a disk filling up.
