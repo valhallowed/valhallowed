@@ -1,0 +1,23 @@
+{
+  "description": "Ake's commands, each refused at issue with its reason and the whisper to answer him with: a verb not allow-listed, a verb switched off, a malformed argument, an issuer over its rate, a target player not in the world. No command is created, so none has a key and none is handed to the world.",
+  "start": "2026-12-01T20:20:00Z",
+  "messages": [
+    {"at_s": 5, "direction": "to-broker", "contract": "broker.issue", "body": {"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000511"}, "verb": "whisper", "player": "Steam_76561190000000512", "args": {"text": "Meet me at the stone circle."}}},
+    {"at_s": 5, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "refused": {"reason": "not-allowlisted", "detail": "whisper is not allow-listed", "whisper": "That command is not available."}}},
+    {"at_s": 20, "direction": "to-broker", "contract": "broker.issue", "body": {"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000511"}, "verb": "teleport", "player": "Steam_76561190000000511", "args": {"x": 300, "z": -800}}},
+    {"at_s": 20, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "refused": {"reason": "switched-off", "detail": "teleport is switched off for this install", "whisper": "Teleporting is switched off on this server."}}},
+    {"at_s": 35, "direction": "to-broker", "contract": "broker.issue", "invalid": true, "body": {"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000511"}, "verb": "teleport", "player": "Steam_76561190000000511", "args": {"x": "far", "z": 12}}},
+    {"at_s": 35, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "refused": {"reason": "malformed", "detail": "args.x is not a number", "whisper": "Give two numbers: !t x z."}}},
+    {"at_s": 50, "direction": "to-broker", "contract": "broker.issue", "body": {"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000511"}, "verb": "banner", "args": {"text": "Boss fight at dusk."}}},
+    {"at_s": 50, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "refused": {"reason": "issuer-rate", "detail": "the player is over their rate of commands", "whisper": "Slow down; try again in a minute."}}},
+    {"at_s": 65, "direction": "to-broker", "contract": "broker.issue", "body": {"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000511"}, "verb": "whisper", "player": "Steam_76561190000000599", "args": {"text": "Wait for me at the bridge."}}},
+    {"at_s": 65, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "refused": {"reason": "player-absent", "detail": "the player is not in the world", "whisper": "That player is not in this world."}}}
+  ],
+  "audit": [
+    {"of": 0, "state": "refused", "reason": "not-allowlisted"},
+    {"of": 2, "state": "refused", "reason": "switched-off"},
+    {"of": 4, "state": "refused", "reason": "malformed"},
+    {"of": 6, "state": "refused", "reason": "issuer-rate"},
+    {"of": 8, "state": "refused", "reason": "player-absent"}
+  ]
+}
