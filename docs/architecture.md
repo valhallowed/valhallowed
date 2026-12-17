@@ -100,10 +100,11 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   schema states. They are limits on the world's container, so a change costs a
   game-server restart and waits as a pending change until `vhd apply` (G13), as
   a port change does. The memory limit also bounds swap (`memswap_limit` equals
-  it), so a world over it is killed, not swapped. The defaults, 6GiB and 2
-  CPUs, are the limits game servers were played under; 6GiB leaves about 2 GiB
-  over the most a game server held at rest and the most it swapped, added
-  together (§ Game facts, G20). The data layer's containers have no limits.
+  it), so a world over it is killed, not swapped. The defaults, `6GiB` and
+  `2`, are the limits game servers were played under for months with no kill
+  for memory; at rest such a server holds under 3 GiB, and it swapped out at
+  most 0.9 GiB under them (§ Game facts, G20). Its memory with players online
+  was not measured. The data layer's containers have no limits.
 - **Change cost.** Every setting is classed as live, service restart or
   game-server restart. A change that needs a game-server restart waits as
   pending while players are online, unless the server manager applies it now
@@ -703,8 +704,10 @@ What any design here must respect about the game.
   0.9 to 2.95 GiB, and 0.14 to 0.36 of a CPU. The same servers had been played
   from July to November 2026, up to three players at once, under a 6 GiB, 2-CPU
   limit that let them swap: none was killed for memory, and each had swapped
-  out up to 0.9 GiB since its container last started. A container's own peak
-  memory counts page cache, so it reads as the limit it runs under.
+  out up to 0.9 GiB since its container last started. Resident memory with
+  players online was not measured. The measurement reads resident memory
+  because a container's own peak counts page cache, and so reads as the limit
+  it runs under: each of these read exactly 6 GiB.
 - Prefab names must be verified against live world data, never assumed.
 - A save parser fails closed outside the version range it was validated
   against.
