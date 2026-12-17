@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from vhd_control.manifest import Backups, InvalidSettings, Limits, Settings, Updates, World, load
+from vhd_control.manifest import Backups, Commands, InvalidSettings, Limits, Settings, Updates, World, load
 from vhd_control.naming import child_id
 from vhd_control.reconcile import LIVE, STATUS_INTERVAL_S, STATUS_URL, Generation, Restore, Service, reconcile
 from vhd_control.test_daemon import REPO, SCHEMAS
@@ -11,12 +11,13 @@ from vhd_control.test_daemon import REPO, SCHEMAS
 # The manifest schema's defaults.
 BACKUPS = Backups(path="backups", every_s=3600, keep=24, keep_daily=14)
 UPDATES = Updates(policy="when-empty", every_s=900)
+COMMANDS = Commands(enabled=False, world_per_minute=60, player_per_minute=10, expire_after_s=60, teleport=False)
 # Limits of the test's own, whatever the schema defaults.
 LIMITS = Limits(memory_b=4 * 2**30, cpus=2)
 
 
 def settings(*worlds: World, backups: Backups = BACKUPS, updates: Updates = UPDATES) -> Settings:
-    return Settings(worlds=worlds, web_map_port=8456, backups=backups, updates=updates)
+    return Settings(worlds=worlds, web_map_port=8456, backups=backups, updates=updates, commands=COMMANDS)
 
 
 @pytest.mark.parametrize("example", sorted((REPO / "schema" / "examples" / "valid").glob("manifest-*.toml")))
@@ -238,7 +239,8 @@ def test_the_live_settings_and_their_bounds_agree_across_manifest_and_contract()
         for table, spec in manifest.items()
         if any(key.get("x-change-cost") == "live" for key in spec.get("properties", {}).values())
     }
-    assert live == set(LIVE)
+    # The commands table is the broker's and the plugin's, not a game runtime's.
+    assert live - {"commands"} == set(LIVE)
     for table in LIVE:
         bounds = manifest[table]["properties"]["every"]["x-seconds"]
         every = contract[table]["properties"]["every_s"]

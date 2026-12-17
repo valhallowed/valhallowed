@@ -61,6 +61,15 @@ class Updates:
 
 
 @dataclass(frozen=True)
+class Commands:
+    enabled: bool
+    world_per_minute: int
+    player_per_minute: int
+    expire_after_s: int
+    teleport: bool
+
+
+@dataclass(frozen=True)
 class Settings:
     """Everything the manifest and secrets say, defaults filled in. Worlds sort by name."""
 
@@ -68,6 +77,7 @@ class Settings:
     web_map_port: int
     backups: Backups
     updates: Updates
+    commands: Commands
 
 
 def load(install: Path, schemas: Schemas) -> Settings:
@@ -103,6 +113,16 @@ def load(install: Path, schemas: Schemas) -> Settings:
     web_map = cast(dict[str, Any], manifest.get("web_map", {}))
     backups = _table(manifest, schema, "backups")
     updates = _table(manifest, schema, "updates")
+    commands = _table(manifest, schema, "commands")
+    verb_keys = cast(dict[str, dict[str, Any]], schema["properties"]["commands"]["properties"]["verbs"]["properties"])
+    given_verbs = cast(dict[str, object], cast(dict[str, Any], manifest.get("commands", {})).get("verbs", {}))
+    world_per_minute = cast(int, commands["world_per_minute"])
+    player_per_minute = cast(int, commands["player_per_minute"])
+    if player_per_minute > world_per_minute:
+        raise InvalidSettings(
+            f"{MANIFEST_TOML} at commands/player_per_minute: {player_per_minute} "
+            f"is above commands/world_per_minute, {world_per_minute}"
+        )
     return Settings(
         worlds=worlds,
         web_map_port=cast(int, web_map.get("port", default_web_map_port)),
@@ -117,14 +137,22 @@ def load(install: Path, schemas: Schemas) -> Settings:
             policy=cast(str, updates["policy"]),
             every_s=_seconds(schema, "updates", "every", cast(str, updates["every"])),
         ),
+        commands=Commands(
+            enabled=cast(bool, commands["enabled"]),
+            world_per_minute=world_per_minute,
+            player_per_minute=player_per_minute,
+            expire_after_s=_seconds(schema, "commands", "expire_after", cast(str, commands["expire_after"])),
+            teleport=cast(bool, given_verbs.get("teleport", verb_keys["teleport"]["default"])),
+        ),
     )
 
 
 def _table(manifest: Mapping[str, Any], schema: Mapping[str, Any], name: str) -> dict[str, object]:
     """A table of the manifest, each key it leaves out taken from the schema's default."""
+    # A sub-table, such as commands.verbs, is left to its reader.
     keys = cast(dict[str, dict[str, Any]], schema["properties"][name]["properties"])
     given = cast(dict[str, object], manifest.get(name, {}))
-    return {key: given.get(key, spec["default"]) for key, spec in keys.items()}
+    return {key: given.get(key, spec["default"]) for key, spec in keys.items() if "properties" not in spec}
 
 
 def _seconds(schema: Mapping[str, Any], table: str, key: str, text: str) -> int:
