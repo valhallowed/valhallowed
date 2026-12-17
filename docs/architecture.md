@@ -522,10 +522,10 @@ markers and journal entries are records, never commands.
   that command, so a player is answered by the plugin that ran or refused it.
 - **Commands fail closed.** A verb that is not allow-listed or is switched off,
   a malformed command or argument, an issuer over its rate, a world over its
-  budget, a target player who is not in the world, and a replayed idempotency
-  key are each refused, and the refusal is audited with why. The broker sets
-  each key; the plugin keeps the keys it has run for a bounded window and runs
-  none twice. A broker that is down creates nothing: the game runs on, and a
+  budget, and a target player who is not in the world are each refused, and
+  the refusal is audited with why. The broker sets each key; the plugin keeps
+  each key until its command expires and runs none twice: a command handed
+  again, because its report was lost, gets the outcome reported first. A broker that is down creates nothing: the game runs on, and a
   player's chat command is answered that commands are unavailable.
 - **The command contract fixes the wire.** B3 is four contracts,
   `broker.issue`, `broker.issued`, `broker.commands` and `broker.outcome`. An
@@ -538,7 +538,7 @@ markers and journal entries are records, never commands.
   plugin chooses the height. The broker refuses at issue for `not-allowlisted`,
   `switched-off`, `malformed`, `issuer-rate`, `world-budget` and
   `player-absent`; the plugin reports `ran` or `refused` for `unknown-verb`,
-  `malformed`, `player-absent`, `replayed` or `failed`. A command stays due
+  `malformed`, `player-absent` or `failed`. A command stays due
   until its outcome is reported or it expires. `expired` is a state only the
   broker records, since a world is never handed a command that expired, so it
   appears in a command's audit and in no report. Recorded command sessions in

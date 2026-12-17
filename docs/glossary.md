@@ -139,8 +139,8 @@ a silent failure, and never stops a world. A port already taken shows at
 `vhd apply`, which is what publishes ports.
 
 **Idempotency key** — The key the broker gives each command. The plugin keeps
-the keys it has run for a bounded window and runs no key twice, so a command
-handed over again is not run again.
+each key until its command expires and runs no key twice: a command handed
+over again is not run again, and gets the outcome the plugin reported first.
 
 **Import** — An operator action that takes a 1.0+ save the server manager put
 in the install folder, validates it, keeps it as a backup of its world and
