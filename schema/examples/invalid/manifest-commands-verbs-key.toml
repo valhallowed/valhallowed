@@ -1,0 +1,7 @@
+# expect: 'warp' was unexpected
+schema = 1
+
+[world.Meadowfold]
+
+[commands.verbs]
+warp = true

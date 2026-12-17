@@ -1,0 +1,13 @@
+# In-game commands switched on with the teleport, a tighter budget and a longer wait.
+schema = 1
+
+[world.Meadowfold]
+
+[commands]
+enabled = true
+world_per_minute = 120
+player_per_minute = 6
+expire_after = "5m"
+
+[commands.verbs]
+teleport = true
