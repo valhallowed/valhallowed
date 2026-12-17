@@ -68,6 +68,12 @@ def test_a_player_rate_may_equal_the_world_budget_but_not_exceed_it(tmp_path: Pa
         load(tmp_path, SCHEMAS)
 
 
+def test_a_world_budget_under_the_player_default_needs_a_player_rate(tmp_path: Path) -> None:
+    write_commands(tmp_path, "world_per_minute = 5")
+    with pytest.raises(InvalidSettings, match=r"^manifest\.toml at commands/player_per_minute: 10 is above .*, 5$"):
+        load(tmp_path, SCHEMAS)
+
+
 @pytest.mark.parametrize(
     ("table", "value", "refusal"),
     [

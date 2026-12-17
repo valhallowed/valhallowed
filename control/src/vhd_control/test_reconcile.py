@@ -240,6 +240,7 @@ def test_the_live_settings_and_their_bounds_agree_across_manifest_and_contract()
         if any(key.get("x-change-cost") == "live" for key in spec.get("properties", {}).values())
     }
     # The commands table is the broker's and the plugin's, not a game runtime's.
+    assert "commands" in live
     assert live - {"commands"} == set(LIVE)
     for table in LIVE:
         bounds = manifest[table]["properties"]["every"]["x-seconds"]
