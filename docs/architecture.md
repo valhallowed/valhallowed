@@ -527,6 +527,22 @@ markers and journal entries are records, never commands.
   each key; the plugin keeps the keys it has run for a bounded window and runs
   none twice. A broker that is down creates nothing: the game runs on, and a
   player's chat command is answered that commands are unavailable.
+- **The command contract fixes the wire.** B3 is four contracts,
+  `broker.issue`, `broker.issued`, `broker.commands` and `broker.outcome`. An
+  issuer names itself by kind, and a world's requests name no world. A key is 32
+  lower-case hexadecimal characters. A command carries its replies, a banner for
+  when it runs and a whisper for when the plugin refuses it, so the broker owns
+  the wording and the plugin needs no rebuild to re-word a line. A banner or
+  whisper takes plain text of 1 to 200 characters with no angle brackets, and a
+  teleport takes `x` and `z` within 10500 metres of the world's centre; the
+  plugin chooses the height. The broker refuses at issue for `not-allowlisted`,
+  `switched-off`, `malformed`, `issuer-rate`, `world-budget` and
+  `player-absent`; the plugin reports `ran` or `refused` for `unknown-verb`,
+  `malformed`, `player-absent`, `replayed` or `failed`. A command stays due
+  until its outcome is reported or it expires. `expired` is a state only the
+  broker records, since a world is never handed a command that expired, so it
+  appears in a command's audit and in no report. Recorded command sessions in
+  `data/src/vhd_data/commands/` are the acceptance material for both ends.
 - **Verbs are tiered by consequence.** Cosmetic: a banner or a whisper.
   Owner-routed: a change the game guards, sent to the peer that owns its
   target. Unguarded: a change the game applies with no check, such as a
@@ -573,7 +589,7 @@ boundary, and every boundary follows one standard. Each contract lives in
 | I0 | Ingress | Manifest, secrets, operator actions into the control plane | Manifest schema, secrets schema; the control API, or for an import or an export its CLI, `vhd`, which validates an import's save through the game runtime's image, run sandboxed (G6, B13) | Reject whole; the last good generation keeps running |
 | B1 | Control plane → children | Effective configuration and scoped secrets; status back | Generation schema | The child keeps its last good generation |
 | B2 | Plugin → intake | Telemetry events | Event schema | Fail soft |
-| B3 | Broker ↔ plugin | Commands and their outcomes | Command contract, owned by the broker: verbs and their arguments, idempotency key, outcomes; the plugin polls for its world's commands and reports each outcome | Fail closed: refused and audited |
+| B3 | Broker ↔ plugin | Commands and their outcomes | Command contract, owned by the broker: verbs and their arguments, idempotency key, outcomes; the plugin polls for its world's commands and reports each outcome; `broker.issue`, `broker.issued`, `broker.commands` and `broker.outcome` | Fail closed: refused and audited |
 | B4 | Services → database | Reads and writes | Schema owned by the data layer; one role per service | The capability degrades; nothing else migrates the schema |
 | B5 | Plugin → world render | The map export, in the directory the plugin config names (B12) | Map export schema, with the raster's layout | The web map keeps its last good render |
 | B6 | Web map → data | Reads, record writes, chat sends | Read-only role, record constraints, chat-scoped token through the broker | The web map stays read-only |
