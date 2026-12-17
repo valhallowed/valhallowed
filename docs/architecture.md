@@ -222,19 +222,24 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   log never holds more than 16 MiB on the volume. A request names one world or
   service and how many of its newest lines, at most 1000; one for a child with
   no log yet answers with none. A log line is one event, and never carries a
-  secret. Writing the file is an observation: a child that cannot write it
-  warns once to Docker, keeps running and keeps logging there. `vhd apply`
-  creates the volume and makes each child's folder, as its own user, before
-  the child first mounts it, as it makes a world's map export directory, in
-  one one-off container of the game runtime's image for the worlds. Files are
-  readable by every user, since the control plane runs as the install
-  folder's owner, not as a child's user. A game runtime's log is its
-  supervisor's, which carries the game server's own output, read a line at a
-  time off the supervisor's loop, cut at 4096 bytes, with the world's
-  password never in a line. The control plane writes its own log the same
-  way, to `control-plane.log` in its own volume, which it can write, so it
-  reads that file directly and serves it alike. The data layer's services
-  write theirs once their folders are made.
+  secret. Writing the file is an observation: a child writes it on a thread of
+  its own, behind a queue of 10000 lines, so a disk that hangs costs only file
+  lines, which the file counts and reports at most once a minute, and never
+  holds up the child; one that cannot write it warns once to Docker, keeps
+  running and keeps logging there. `vhd apply` creates the volume and makes
+  each world's folder, as the runtime's own user, before the world first
+  mounts it, as it makes a world's map export directory, in one one-off
+  container of the game runtime's image that runs on every `vhd apply`, so the
+  volume's first mount is that image's `/logs`. Files are readable by every
+  user, since the control plane runs as the install folder's owner, not as a
+  child's user. A game runtime's log is its supervisor's, which carries the
+  game server's own output, read a line at a time off the supervisor's loop
+  and cut at 4096 bytes. The supervisor removes the world's password from the
+  output as it is given on the game server's command line; an escaped or
+  quoted form of it is not known to appear there. The control plane writes its
+  own log the same way, to `control-plane.log` in its own volume, which it can
+  write, so it reads that file directly and serves it alike. The data layer's
+  services write theirs once their folders are made.
 - **Failure domain.** Needed to start or change an install, not to keep it
   running. If it stops at steady state, children keep running on the last good
   generation.
