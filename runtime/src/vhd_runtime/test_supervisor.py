@@ -1,4 +1,5 @@
 import errno
+import io
 import itertools
 import json
 import os
@@ -2374,3 +2375,30 @@ def test_a_stop_ends_a_check_under_way_before_the_game_has_stopped(world: World)
     assert seen_asked == [True]
     assert seen_at_stop == [True]
     assert world.updates() == [None]
+
+
+def test_the_games_output_reaches_the_log_a_line_at_a_time_with_the_password_kept_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    script = "import sys; print('listening on 2456'); print('args: -password hunter2', file=sys.stderr)"
+    process = supervisor.launch(["python3", "-c", script, "-password", "hunter2"], dict(os.environ), Path.cwd())
+    process.wait(timeout=10)
+    deadline = time.monotonic() + 10
+    while len(caplog.messages) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    assert sorted(caplog.messages) == ["game: args: -password ***", "game: listening on 2456"]
+
+
+def test_a_game_output_line_is_bounded_and_a_cut_never_leaves_a_part_of_the_password(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    secret = "hunter2"  # noqa: S105 - a stand-in
+    long = b"x" * (supervisor.GAME_LINE_MAX - 3) + secret.encode() + b"y" * 100
+    supervisor.forward_output(io.BytesIO(long + b"\nnext\x1b[0m\r\nlast"), secret)
+
+    # The kept start ends inside the password, so as many characters as a part of it can be are dropped.
+    cut = "x" * (supervisor.GAME_LINE_MAX - (len(secret) - 1))
+    assert caplog.messages == [f"game: {cut} [cut]", "game: next?[0m", "game: last"]

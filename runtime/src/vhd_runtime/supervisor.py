@@ -6,9 +6,11 @@ import json
 import logging
 import os
 import random
+import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
@@ -17,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from types import FrameType
-from typing import Protocol
+from typing import IO, Protocol
 
 from jsonschema import Draft202012Validator
 
@@ -74,6 +76,11 @@ UPDATE_RETRY_MAX_S = 86400
 # How the record of a restart to update writes its time.
 RECORD_TIME = "%Y-%m-%dT%H:%M:%SZ"
 
+# A line of the game server's output is kept to this many bytes.
+GAME_LINE_MAX = 4096
+# Control characters but the tab: a line is one event, and a terminal reads the log.
+GAME_UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
 _log = logging.getLogger(__name__)
 
 
@@ -96,6 +103,9 @@ class Paths:
     # The world's own folder of the install's backups, which vhd apply makes and mounts here:
     # control/src/vhd_control/layout.py, BACKUPS.
     backups: Path = Path("/backups")
+    # The world's own folder of the install's logs, which vhd apply makes and mounts here, and
+    # where the supervisor's log file goes: control/src/vhd_control/layout.py, LOGS.
+    logs: Path = Path("/logs")
 
     @property
     def steamcmd(self) -> Path:
@@ -164,7 +174,31 @@ Launch = Callable[[list[str], dict[str, str], Path], Process]
 
 
 def launch(command: list[str], env: dict[str, str], cwd: Path) -> Process:
-    return subprocess.Popen(command, env=env, cwd=cwd)  # noqa: S603 - the server binary, with arguments from a validated generation
+    """Start the game server with its output, standard error included, read line by line into the
+    supervisor's log, so it reaches the log file as well as Docker, and never blocks the game."""
+    process = subprocess.Popen(  # noqa: S603 - the server binary, with arguments from a validated generation
+        command, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
+    if process.stdout is None:
+        raise RuntimeError("the game's output pipe is missing")
+    secret = command[command.index("-password") + 1] if "-password" in command else None
+    threading.Thread(target=forward_output, args=(process.stdout, secret), name="game-output", daemon=True).start()
+    return process
+
+
+def forward_output(stream: IO[bytes], secret: str | None) -> None:
+    """Log each line of the stream as one event, until it ends. A line over GAME_LINE_MAX bytes is cut
+    and says so; the world's password never appears in one, nor does a part of it at the cut."""
+    while raw := stream.readline(GAME_LINE_MAX):
+        cut = len(raw) == GAME_LINE_MAX and not raw.endswith(b"\n")
+        while cut and (rest := stream.readline(GAME_LINE_MAX)) and not rest.endswith(b"\n"):
+            pass
+        line = GAME_UNPRINTABLE.sub("?", raw.decode("utf-8", "replace").rstrip("\r\n"))
+        if secret:
+            line = line.replace(secret, "***")
+            if cut:
+                line = line[: max(0, len(line) - len(secret) + 1)]
+        _log.info("game: %s%s", line, " [cut]" if cut else "")
 
 
 @dataclass
