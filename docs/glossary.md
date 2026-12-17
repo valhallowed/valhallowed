@@ -24,6 +24,9 @@ host's loopback unless the manifest opens it. Not the web map.
 by an LLM provider from facts the data layer computed (B7). Off without its
 secret.
 
+**Audit** — The broker's record of every command: each command's row, and each
+refusal at issue as a row with no key, with its issuer, verb and reason.
+
 **Backup** — A copy of a world's complete save in that world's own folder of
 the install's backups: taken by its game runtime from the world's newest save
 while the world runs, or by an import from a save the server manager put in the
@@ -139,8 +142,9 @@ a silent failure, and never stops a world. A port already taken shows at
 `vhd apply`, which is what publishes ports.
 
 **Idempotency key** — The key the broker gives each command. The plugin keeps
-the keys it has run for a bounded window and runs no key twice, so a command
-handed over again is not run again.
+each key, across restarts of its world, until its command expires, and runs
+no key twice: a command handed over again is not run again, and gets the
+outcome the plugin reported first.
 
 **Import** — An operator action that takes a 1.0+ save the server manager put
 in the install folder, validates it, keeps it as a backup of its world and
@@ -209,6 +213,9 @@ of it.
 restoring a backup, importing or exporting a world, or reading logs: through
 the control API, or, for an import or an export, through its CLI, `vhd`.
 Validated by the control plane, like the manifest.
+
+**Outcome** — What a world's plugin reports for a command it was handed: `ran`
+or `refused`, with why. The broker audits it.
 
 **Pending change** — A validated change waiting until it can apply: a
 game-server restart, a restore or an import while players are online, or a

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Command outcome",
+  "description": "B3: what a world's plugin reports to the broker's POST /outcome for each command it was handed: that it ran, or that it refused. Only the plugin reports, and only for a handed command. A command that expires is never handed over, so no world reports it: expired is a state only the broker records. A command handed again, because its report was lost, is not run again: the plugin keeps each key until its command expires, and reports the outcome it reported first.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "key", "outcome"],
+  "properties": {
+    "contract": {
+      "description": "The version of this contract, which the four broker.* contracts share.",
+      "const": 1
+    },
+    "key": { "$ref": "broker.commands.schema.json#/$defs/key" },
+    "outcome": {
+      "description": "ran: the plugin ran it. refused: the plugin did not run it, for the reason.",
+      "enum": ["ran", "refused"]
+    },
+    "reason": {
+      "description": "unknown-verb: the plugin does not know the verb. malformed: the command cannot be read. player-absent: the player left the world. failed: the game raised an error running it.",
+      "enum": ["unknown-verb", "malformed", "player-absent", "failed"]
+    },
+    "detail": { "$ref": "broker.issue.schema.json#/$defs/detail" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "outcome": { "const": "ran" } }, "required": ["outcome"] },
+      "then": { "properties": { "reason": false, "detail": false } }
+    },
+    {
+      "if": { "properties": { "outcome": { "const": "refused" } }, "required": ["outcome"] },
+      "then": { "required": ["reason"] }
+    }
+  ]
+}
