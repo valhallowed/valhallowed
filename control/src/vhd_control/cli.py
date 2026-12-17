@@ -202,9 +202,10 @@ def _shortfall(shortfall: dict[str, Any]) -> str:
 
 
 def _size(size: int) -> str:
-    """A size in bytes, in GiB from one GiB up, else in MiB."""
+    """A size in bytes, in GiB from one GiB up, else in MiB, rounded down: a host just short of what
+    is asked never prints as much as it."""
     if size >= 2**30:
-        return f"{size / 2**30:.2f}".rstrip("0").rstrip(".") + " GiB"
+        return f"{size * 100 // 2**30 / 100:.2f}".rstrip("0").rstrip(".") + " GiB"
     return f"{size // 2**20} MiB"
 
 

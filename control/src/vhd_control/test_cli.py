@@ -56,6 +56,14 @@ def test_status_prints_each_shortfall_as_a_warning_before_the_worlds() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("size", "text"),
+    [(12 * 2**30 - 1, "11.99 GiB"), (12 * 2**30, "12 GiB"), (11 * 2**30 + 2**29, "11.5 GiB"), (2**30 - 1, "1023 MiB")],
+)
+def test_a_size_is_rounded_down_so_a_host_just_short_never_prints_as_much_as_asked(size: int, text: str) -> None:
+    assert cli._size(size) == text
+
+
 INTAKE_REPORT = {"contract": 1, "generation": 5, "service": "intake", "state": "running", "accepted": 40, "dropped": 2}
 
 
