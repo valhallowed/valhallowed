@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Valhallowed manifest",
-  "description": "The settings of one install, written in TOML (G18). A later version only adds settings, or migrates a renamed key. The control plane enforces what this schema cannot express: no two worlds' port ranges overlap, and each duration lies within the range its x-seconds states.",
+  "description": "The settings of one install, written in TOML (G18). A later version only adds settings, or migrates a renamed key. The control plane enforces what this schema cannot express: no two worlds' port ranges overlap, each duration lies within the range its x-seconds states, and each memory within the range its x-bytes states.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "world"],
@@ -127,6 +127,24 @@
           "minimum": 1024,
           "maximum": 65533,
           "default": 2456,
+          "x-change-cost": "game-server restart",
+          "x-applied-by": "vhd apply"
+        },
+        "memory": {
+          "description": "The memory limit of the world's game runtime: a whole number of MiB or GiB, such as 6GiB, from 3GiB to 1024GiB. It also bounds swap, so a game server over it is killed, not swapped. The default is provisional until a measurement of a game server under player load sets it (G20). The lower bound sits above the 1.9 to 2.8GiB that one idle-hours reading put a game server at, so a lower limit leaves no room for players; the upper bound only catches a typo. The schema cannot express this range, so the control plane enforces it, refusing the manifest whole, and no invalid example shows it. vhd apply sets the limit on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's memory.",
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,6}(MiB|GiB)$",
+          "default": "6GiB",
+          "x-bytes": { "minimum": 3221225472, "maximum": 1099511627776 },
+          "x-change-cost": "game-server restart",
+          "x-applied-by": "vhd apply"
+        },
+        "cpus": {
+          "description": "The CPU limit of the world's game runtime: a whole number of CPUs, from 1 to 64. The default is provisional until a measurement of a game server under player load sets it (G20). The upper bound only catches a typo. vhd apply sets the limit on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's CPUs, since worlds may then contend for CPU under load.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "default": 2,
           "x-change-cost": "game-server restart",
           "x-applied-by": "vhd apply"
         }

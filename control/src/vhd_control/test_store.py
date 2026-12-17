@@ -11,14 +11,14 @@ from vhd_control.manifest import World
 from vhd_control.naming import child_id
 from vhd_control.reconcile import Restore, reconcile
 from vhd_control.store import Busy, State, Store
-from vhd_control.test_reconcile import settings
+from vhd_control.test_reconcile import LIMITS, settings
 
 MEADOWFOLD = child_id("Meadowfold")
 
 
 def test_hand_writes_the_pair_a_runtime_reads(tmp_path: Path) -> None:
     store = Store(tmp_path)
-    generation = reconcile(settings(World("Meadowfold", 2456, "hearth-and-horn")), None)
+    generation = reconcile(settings(World("Meadowfold", 2456, "hearth-and-horn", LIMITS)), None)
     state = State()
 
     store.hand(state, MEADOWFOLD, generation.children[MEADOWFOLD], 7)
@@ -35,7 +35,7 @@ def test_hand_writes_the_pair_a_runtime_reads(tmp_path: Path) -> None:
 
 def test_state_survives_a_round_trip(tmp_path: Path) -> None:
     store = Store(tmp_path)
-    generation = reconcile(settings(World("Meadowfold", 2456, None)), None)
+    generation = reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), None)
     state = State(generation=generation, applied={MEADOWFOLD: 2456})
     store.hand(state, MEADOWFOLD, generation.children[MEADOWFOLD], generation.number)
 
@@ -57,7 +57,7 @@ def test_state_from_before_the_web_map_lists_services_without_ports(tmp_path: Pa
 
 def test_state_from_before_the_web_map_mounts_map_exports_holds_none(tmp_path: Path) -> None:
     store = Store(tmp_path)
-    generation = reconcile(settings(World("Meadowfold", 2456, None)), None)
+    generation = reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), None)
     store.save(State(generation=generation))
     document = json.loads((tmp_path / "state.json").read_text())
     del document["mounts_applied"]
@@ -98,7 +98,9 @@ def test_a_leftover_temporary_file_never_lends_state_its_mode(tmp_path: Path) ->
 
 def test_prune_keeps_only_the_directories_containers_mount(tmp_path: Path) -> None:
     store = Store(tmp_path)
-    generation = reconcile(settings(World("Meadowfold", 2456, None), World("Ashwake", 2459, None)), None)
+    generation = reconcile(
+        settings(World("Meadowfold", 2456, None, LIMITS), World("Ashwake", 2459, None, LIMITS)), None
+    )
     state = State()
     for cid, child in generation.children.items():
         store.hand(state, cid, child, 1)
@@ -113,7 +115,7 @@ def test_prune_keeps_only_the_directories_containers_mount(tmp_path: Path) -> No
 
 def test_the_backups_folder_and_what_vhd_apply_mounted_survive_a_reload(tmp_path: Path) -> None:
     store = Store(tmp_path)
-    generation = reconcile(settings(World("Meadowfold", 2456, None)), None)
+    generation = reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), None)
     store.save(State(generation=generation, backups_applied="backups"))
 
     state = store.load()
@@ -122,9 +124,35 @@ def test_the_backups_folder_and_what_vhd_apply_mounted_survive_a_reload(tmp_path
     assert state.backups_applied == "backups"
 
 
+def test_the_limits_and_what_vhd_apply_created_containers_with_survive_a_reload(tmp_path: Path) -> None:
+    store = Store(tmp_path)
+    generation = reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), None)
+    store.save(State(generation=generation, limits_applied=dict(generation.limits)))
+
+    state = store.load()
+    assert state.generation == generation
+    assert state.limits_applied == {child_id("Meadowfold"): LIMITS}
+
+
+def test_a_state_from_before_limits_names_none_so_the_next_pass_replaces_it(tmp_path: Path) -> None:
+    store = Store(tmp_path)
+    generation = reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), None)
+    store.save(State(generation=generation))
+    document = json.loads((tmp_path / "state.json").read_text())
+    del document["generation"]["limits"], document["limits_applied"]
+    (tmp_path / "state.json").write_text(json.dumps(document))
+
+    state = store.load()
+    assert state.generation is not None and state.generation.limits == {}
+    assert state.limits_applied is None
+    assert (
+        reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), state.generation).number == generation.number + 1
+    )
+
+
 def test_a_state_from_before_backups_names_no_folder_so_the_next_pass_replaces_it(tmp_path: Path) -> None:
     store = Store(tmp_path)
-    generation = reconcile(settings(World("Meadowfold", 2456, None)), None)
+    generation = reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), None)
     store.save(State(generation=generation))
     document = json.loads((tmp_path / "state.json").read_text())
     del document["generation"]["backups"], document["backups_applied"]
@@ -133,7 +161,9 @@ def test_a_state_from_before_backups_names_no_folder_so_the_next_pass_replaces_i
     state = store.load()
     assert state.generation is not None and state.generation.backups == ""
     assert state.backups_applied is None
-    assert reconcile(settings(World("Meadowfold", 2456, None)), state.generation).number == generation.number + 1
+    assert (
+        reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), state.generation).number == generation.number + 1
+    )
 
 
 def test_restores_survive_a_reload(tmp_path: Path) -> None:

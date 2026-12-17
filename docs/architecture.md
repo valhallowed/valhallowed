@@ -94,6 +94,14 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   configuration (a generation). All or nothing: an invalid manifest on hot
   reload is rejected and the last good generation keeps running. Reconcile
   reports what was set, what defaulted and what that implies.
+- **Resource limits.** Each world's game runtime runs under a memory limit and
+  a CPU limit, `world.<save name>.memory` and `world.<save name>.cpus`: a string
+  with its unit (`6GiB`) and a whole number of CPUs, each held to the bounds the
+  schema states. They are limits on the world's container, so a change costs a
+  game-server restart and waits as a pending change until `vhd apply` (G13), as
+  a port change does. The memory limit also bounds swap (`memswap_limit` equals
+  it), so a world over it is killed, not swapped. The data layer's containers
+  have no limits.
 - **Change cost.** Every setting is classed as live, service restart or
   game-server restart. A change that needs a game-server restart waits as
   pending while players are online, unless the server manager applies it now
@@ -133,14 +141,53 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
 - **Running as.** The control plane runs as the install folder's owner, whom
   `vhd apply` reads from the folder, so the secrets file can stay readable by
   its owner alone. Every other child runs as VHD's own unprivileged user.
-- **Host check.** At first start and on every reconcile, the control plane
-  compares what the manifest asks for with what the host has: memory and CPU
-  per world, disk for worlds and backups. A shortfall is a warning in status,
-  never a silent failure. Ports show where they are published: a port already
-  taken on the host fails that `vhd apply`, and Compose names it. An install
-  that has run comes back as it ran: a world added on that port never starts
-  and the rest keep running, and a world moved to it restarts on its old port.
-  A first `vhd apply` that fails removes the containers it created.
+- **Host check.** The control plane compares what the manifest asks for with
+  what the host has, each time status is asked: the newest generation's limits,
+  so a pending increase warns before `vhd apply` makes it, against the host as
+  it is then. A shortfall is a warning in status, never a silent failure and
+  never a reason to stop a world; it clears once the manifest asks for less or
+  the host has more, so a decrease, or a world the manifest dropped, clears it
+  while the old limits still run until `vhd apply`. What has no reading is not
+  checked.
+  - *Memory and CPUs.* The worlds' limits (Resource limits, above), added up,
+    against the host's memory and CPUs. The data layer's containers have no
+    limits, so they add nothing. The control plane reads the host's from its
+    own container, with no Docker socket (G13): `MemTotal` in `/proc/meminfo`
+    and the CPUs its process may run on (`os.process_cpu_count`). Neither
+    knows a container's own limits: `/proc/meminfo` reports the host's memory
+    whatever the container is limited to, and `os.process_cpu_count` honours a
+    CPU set but not a CPU quota. Its Compose service sets none of them, so both
+    are the host's, or Docker Desktop's VM's. Memory limits added up beyond the
+    host's memory warn that a world may be killed for memory under load; CPU
+    limits added up beyond the host's CPUs warn that worlds may contend for
+    CPU under load, which slows them without failing one.
+  - *Disk.* The control plane cannot see the worlds' volumes, so each world's
+    runtime measures where it writes and reports it (B1): the free bytes of the
+    disk holding its data volume, which has its save, its server install and
+    the copy a restore stages, and of the disk holding its backups folder.
+    Each world is judged on its own readings, so two worlds on one disk warn
+    twice, and free space is read where each world writes, so a pool that
+    shares free space between folders is read correctly. A backups folder with
+    less than 1 GiB free means that world's runtime takes no backup: it takes
+    no copy that would leave less than 1 GiB free, the save's size counted
+    (§ Game runtimes, Backups). A backups folder with more can still be too
+    full for the next copy, so no warning does not prove backups run. A data
+    volume with less than 1 GiB free means a restore of that world is refused:
+    it stages the backup there and keeps 1 GiB free. The control plane holds
+    these two 1 GiB thresholds as its own, and a test holds both equal to the
+    runtime's reserve. The check cannot size a save, so it warns only where
+    those have already failed. A world whose runtime has stopped, or has not
+    reported for three of its intervals, has no reading, so it has no disk
+    warning either, and neither has a world the manifest dropped while its
+    container runs on until `vhd apply`. A runtime measures both disks off its
+    loop and drops its reading once a measurement has hung through three
+    reports, since an old reading would hide a disk filling up.
+
+  Ports show where they are published: a port already taken on the host fails
+  that `vhd apply`, and Compose names it. An install that has run comes back
+  as it ran: a world added on that port never starts and the rest keep
+  running, and a world moved to it restarts on its old port. A first
+  `vhd apply` that fails removes the containers it created.
 - **Interfaces.** One control API. The TUI, the admin console and the CLI,
   `vhd`, are its clients, and cover manifest errors, hot reload, status, backups
   and logs; the CLI also imports and exports worlds, through Docker rather than

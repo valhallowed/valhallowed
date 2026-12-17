@@ -381,6 +381,7 @@ class Apply:
         state.services_applied = {name: service.port for name, service in sorted(generation.services.items())}
         state.mounts_applied = {name: service.mounts for name, service in sorted(generation.services.items())}
         state.backups_applied = generation.backups
+        state.limits_applied = dict(generation.limits)
         self.store.save(state)
         self.store.prune(state.applied, removed)
 

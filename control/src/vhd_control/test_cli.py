@@ -28,6 +28,42 @@ def test_validate_shows_what_the_manifest_reconciles_to(tmp_path: Path, monkeypa
     ]
 
 
+def test_status_prints_each_shortfall_as_a_warning_before_the_worlds() -> None:
+    status = {
+        "contract": 2,
+        "generation": 3,
+        "shortfalls": [
+            {"kind": "memory", "asked": 12 * 2**30, "has": 11 * 2**30 + 2**29},
+            {"kind": "cpus", "asked": 6, "has": 4},
+            {"kind": "disk", "world": "Ashwake", "holds": "backups", "asked": 2**30, "has": 500 * 2**20},
+            {"kind": "disk", "world": "Ashwake", "holds": "data", "asked": 2**30, "has": 0},
+        ],
+        "worlds": {"Ashwake": {"state": "unknown"}},
+        "services": {},
+    }
+    out = io.StringIO()
+    cli.show_status(status, out)
+    assert out.getvalue().splitlines() == [
+        "generation 3",
+        "warning: the worlds' memory limits add up to 12 GiB, more than the host's 11.5 GiB; "
+        "a world may be killed for memory under load",
+        "warning: the worlds' CPU limits add up to 6, more than the host's 4; worlds may contend for CPU under load",
+        "warning: Ashwake's backups folder has 500 MiB free, under the 1 GiB its runtime keeps free to take a backup, "
+        "so it takes none",
+        "warning: Ashwake's data volume has 0 MiB free, under the 1 GiB a restore keeps free; "
+        "a restore of it is refused",
+        "Ashwake: unknown",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("size", "text"),
+    [(12 * 2**30 - 1, "11.99 GiB"), (12 * 2**30, "12 GiB"), (11 * 2**30 + 2**29, "11.5 GiB"), (2**30 - 1, "1023 MiB")],
+)
+def test_a_size_is_rounded_down_so_a_host_just_short_never_prints_as_much_as_asked(size: int, text: str) -> None:
+    assert cli._size(size) == text
+
+
 INTAKE_REPORT = {"contract": 1, "generation": 5, "service": "intake", "state": "running", "accepted": 40, "dropped": 2}
 
 

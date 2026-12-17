@@ -7,7 +7,8 @@ What a runtime may have depends on what the change costs it (Change cost):
   names from pruning, and itself makes it wait for an empty world, unless vhd apply
   --disconnect-players confirms it;
 - anything else restarts its game, so it waits while players may be online (an empty world);
-- a new world, a new port or a new backups folder changes its container, so it waits for vhd apply.
+- a new world, a new port, a new backups folder or new resource limits changes its container, so it
+  waits for vhd apply.
 A data-layer service takes every generation at once: it faces no players, and adopts its
 documents in place. Only a service whose container vhd apply has not created as the generation
 needs it waits for it: one with no container yet, one published on another host port (the web
@@ -28,11 +29,12 @@ change waits.
 import logging
 import secrets
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from vhd_control import manifest
+from vhd_control import hostcheck, manifest
 from vhd_control.manifest import InvalidSettings, Settings
 from vhd_control.reconcile import Child, Generation, Restore, reconcile
 from vhd_control.schemas import Schemas
@@ -65,6 +67,8 @@ class Daemon:
     store: Store
     schemas: Schemas
     book: StatusBook
+    # What the host has, read each time status is asked.
+    host: Callable[[], hostcheck.Reading] = hostcheck.read
     _settings: Settings | None = field(default=None, init=False)
     _stamp: tuple[int | None, ...] | None = field(default=None, init=False)
     # Why the newest files were refused, and why the settings they hold were.
@@ -149,8 +153,7 @@ class Daemon:
                 del state.restores[cid]
                 changed = True
             changed = changed or generation is not state.generation
-            folder = generation.backups
-            waiting = {cid: self._waits_for(state, cid, c, folder) for cid, c in generation.children.items()}
+            waiting = {cid: self._waits_for(state, cid, c, generation) for cid, c in generation.children.items()}
             generation, early = self._hand_early(state, generation, waiting)
             changed = changed or early
             pending: dict[str, tuple[int, str]] = {}
@@ -247,6 +250,14 @@ class Daemon:
             "worlds": worlds,
             "services": services,
         }
+        found = hostcheck.shortfalls(state.generation.limits.values(), self.host())
+        # A world with no current report, as a stopped one, has no reading, and so no warning.
+        views = {child.world: self.book.view(child.world) for child in state.generation.children.values()}
+        found += hostcheck.disk_shortfalls(
+            {world: view.report for world, view in views.items() if view.state != "unknown"}
+        )
+        if found:
+            document["shortfalls"] = found
         if self.refused is not None:
             document["refused"] = self.refused
         if state.override is not None:
@@ -302,12 +313,14 @@ class Daemon:
             _log.info("restore %s finished; the generation drops it", state.restores.pop(cid).id)
         return bool(finished)
 
-    def _waits_for(self, state: State, child_id: str, child: Child, backups: str) -> str | None:
+    def _waits_for(self, state: State, child_id: str, child: Child, generation: Generation) -> str | None:
         handed = state.handed.get(child_id)
         if (
             state.applied is None
             or state.applied.get(child_id) != child.port
-            or state.backups_applied != backups
+            or state.backups_applied != generation.backups
+            or state.limits_applied is None
+            or state.limits_applied.get(child_id) != generation.limits[child_id]
             or handed is None
         ):
             return WAITS_FOR_APPLY

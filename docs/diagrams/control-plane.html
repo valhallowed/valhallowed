@@ -129,8 +129,8 @@
   <span class="ok">●</span> Ashwake       running   <span class="mu">world truth</span> <span class="ok">ok</span> 12,904 / 12,904 objects   0 players   udp 2466-2468
 
 <span class="hd"> HOST</span>
-  4 cores   16 GB memory   212 GB disk free
-  <span class="wa">! memory</span>   worlds ask 12 GB, data layer 1 GB; host has 11 GB available   <span class="mu">set world.*.memory to fit</span>
+  4 cores   11.5 GiB memory
+  <span class="wa">! memory</span>   the worlds' memory limits add up to 12 GiB, more than the host's 11.5 GiB   <span class="mu">set world.*.memory to fit</span>
 
 <span class="hd"> CAPABILITIES</span>
   telemetry   <span class="ok">on</span>     commands   <span class="ok">on</span>     web map   <span class="ok">on</span>     sign-in   <span class="ok">on</span>
@@ -188,7 +188,7 @@
               </div>
               <div class="c-card warn">
                 <h3>Host</h3>
-                <p>4 cores · 16 GB memory · 212 GB disk free. <span class="chip st-warn">memory</span> The worlds ask for 12 GB and the data layer for 1 GB, but the host has 11 GB available. Everything still starts; under load a world may be killed for memory. Lower <code>world.*.memory</code> or free memory on the host.</p>
+                <p>4 cores · 11.5 GiB memory. <span class="chip st-warn">memory</span> The worlds' memory limits add up to 12 GiB, more than the host's 11.5 GiB. Everything still starts; under load a world may be killed for memory. Lower <code>world.*.memory</code> or free memory on the host.</p>
               </div>
               <div class="c-card">
                 <h3>Capabilities</h3>
@@ -214,6 +214,7 @@
                 <tbody>
                   <tr><td><code>world.Meadowfold.port</code></td><td class="num">2456</td><td>manifest</td><td><span class="chip st-bad">game-server restart</span></td><td><code>vhd apply</code></td><td>That world; your firewall rule</td></tr>
                   <tr><td><code>world.Meadowfold.memory</code></td><td class="num">6GiB</td><td>default</td><td><span class="chip st-bad">game-server restart</span></td><td><code>vhd apply</code></td><td>That world's memory limit; the host check</td></tr>
+                  <tr><td><code>world.Meadowfold.cpus</code></td><td class="num">2</td><td>default</td><td><span class="chip st-bad">game-server restart</span></td><td><code>vhd apply</code></td><td>That world's CPU limit; the host check</td></tr>
                   <tr><td><code>world.Meadowfold.password</code></td><td class="num">set</td><td>secrets</td><td><span class="chip st-bad">game-server restart</span></td><td>control plane</td><td>Who can join</td></tr>
                   <tr><td><code>telemetry.send_interval</code></td><td class="num">5s</td><td>default</td><td><span class="chip st-ok">live</span></td><td>control plane</td><td>Intake load; web map trails</td></tr>
                   <tr><td><code>commands.player_rate</code></td><td class="num">30/min</td><td>manifest</td><td><span class="chip st-ok">live</span></td><td>control plane</td><td>Every player's chat commands</td></tr>
@@ -224,7 +225,7 @@
                 </tbody>
               </table>
             </div>
-            <p class="note">Every value is either a default or the server manager's override; ports, addresses and resources included. Of these settings, only <code>world.&lt;name&gt;.port</code> and <code>world.&lt;name&gt;.password</code> are in schema v1; the other names and values are illustrative, and the resource defaults await a measurement under load (G20).</p>
+            <p class="note">Every value is either a default or the server manager's override; ports, addresses and resources included. Of these settings, <code>world.&lt;name&gt;.port</code>, <code>.memory</code>, <code>.cpus</code> and <code>.password</code> are in schema v1; the other names and values are illustrative. The resource defaults await a measurement under load (G20).</p>
           </div>
           <div data-panel="changes" hidden>
             <div class="c-main" style="padding:0">

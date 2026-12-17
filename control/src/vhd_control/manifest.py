@@ -20,10 +20,20 @@ MANIFEST_SCHEMA = "schema/manifest.schema.json"
 SECRETS_SCHEMA = "schema/secrets.schema.json"
 # A duration's unit, in seconds: the manifest schema's $defs/duration.
 _UNIT_S = {"m": 60, "h": 3600, "d": 86400}
+# A memory's unit, in bytes: the manifest schema's world/memory pattern.
+_UNIT_B = {"MiB": 2**20, "GiB": 2**30}
 
 
 class InvalidSettings(Exception):
     """The manifest or secrets file cannot be read or breaks its schema."""
+
+
+@dataclass(frozen=True)
+class Limits:
+    """A world's resource limits on its game runtime's container."""
+
+    memory_b: int
+    cpus: int
 
 
 @dataclass(frozen=True)
@@ -32,6 +42,7 @@ class World:
     port: int
     # Never in a repr, so no log line or test diff can carry it.
     password: str | None = field(repr=False)
+    limits: Limits
 
 
 @dataclass(frozen=True)
@@ -65,7 +76,7 @@ def load(install: Path, schemas: Schemas) -> Settings:
     secrets_path = install / SECRETS_TOML
     secrets = _read(secrets_path, SECRETS_SCHEMA, schemas, secret=True) if secrets_path.exists() else {}
     schema = schemas.document(MANIFEST_SCHEMA)
-    default_port = cast(int, schema["$defs"]["world"]["properties"]["port"]["default"])
+    world_keys = cast(dict[str, dict[str, Any]], schema["$defs"]["world"]["properties"])
     default_web_map_port = cast(int, schema["properties"]["web_map"]["properties"]["port"]["default"])
 
     world_tables = cast(dict[str, dict[str, Any]], manifest["world"])
@@ -76,8 +87,16 @@ def load(install: Path, schemas: Schemas) -> Settings:
     worlds = tuple(
         World(
             name=name,
-            port=cast(int, world_tables[name].get("port", default_port)),
+            port=cast(int, world_tables[name].get("port", world_keys["port"]["default"])),
             password=cast(str | None, world_secrets.get(name, {}).get("password")),
+            limits=Limits(
+                memory_b=_bytes(
+                    name,
+                    world_keys["memory"],
+                    cast(str, world_tables[name].get("memory", world_keys["memory"]["default"])),
+                ),
+                cpus=cast(int, world_tables[name].get("cpus", world_keys["cpus"]["default"])),
+            ),
         )
         for name in sorted(world_tables)
     )
@@ -121,6 +140,34 @@ def _seconds(schema: Mapping[str, Any], table: str, key: str, text: str) -> int:
             f"{duration(bounds['minimum'])} to {duration(bounds['maximum'])}"
         )
     return seconds
+
+
+def parse_memory(text: str) -> int | None:
+    """A memory as the manifest writes it, such as 6GiB, in bytes; None for text that is no memory."""
+    match = re.fullmatch(r"([0-9]+)(MiB|GiB)", text)
+    return None if match is None else int(match[1]) * _UNIT_B[match[2]]
+
+
+def _bytes(world: str, spec: Mapping[str, Any], text: str) -> int:
+    """A memory the schema has matched, in bytes, held to the range its x-bytes states."""
+    size = parse_memory(text)
+    if size is None:
+        raise InvalidSettings(f"{MANIFEST_TOML} at world/{world}/memory: {text!r} is no memory")
+    bounds = cast(dict[str, int], spec["x-bytes"])
+    if not bounds["minimum"] <= size <= bounds["maximum"]:
+        raise InvalidSettings(
+            f"{MANIFEST_TOML} at world/{world}/memory: {text!r} is outside "
+            f"{_memory_text(bounds['minimum'])} to {_memory_text(bounds['maximum'])}"
+        )
+    return size
+
+
+def _memory_text(size: int) -> str:
+    """A memory as the manifest writes it, in the largest unit that divides it."""
+    for unit, bytes_ in sorted(_UNIT_B.items(), key=lambda item: -item[1]):
+        if size % bytes_ == 0:
+            return f"{size // bytes_}{unit}"
+    return f"{size}B"
 
 
 def duration(seconds: int) -> str:

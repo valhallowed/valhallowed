@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from vhd_control.manifest import Limits
 from vhd_control.reconcile import Child, Generation, Restore, Service
 
 STATE_FILE = "state.json"
@@ -59,6 +60,9 @@ class State:
     # The host folder of the worlds' backups, as the manifest named it when vhd apply created their
     # containers. None until vhd apply has run since backups.
     backups_applied: str | None = None
+    # Each world's resource limits as vhd apply created its container with them, by child id. None
+    # until vhd apply has run since limits.
+    limits_applied: dict[str, Limits] | None = None
     # The restore the server manager asked for in each world, by child id, until its runtime reports
     # how it ended. Empty in a state.json from a release before restores.
     restores: dict[str, Restore] = field(default_factory=dict)
@@ -108,6 +112,7 @@ class Store:
             services_applied=_services_applied(document.get("services_applied")),
             mounts_applied={name: tuple(ids) for name, ids in document.get("mounts_applied", {}).items()},
             backups_applied=document.get("backups_applied"),
+            limits_applied=_limits_applied(document.get("limits_applied")),
             restores={cid: Restore(r["id"], r["backup"]) for cid, r in document.get("restores", {}).items()},
         )
 
@@ -123,6 +128,7 @@ class Store:
             "services_applied": state.services_applied,
             "mounts_applied": state.mounts_applied,
             "backups_applied": state.backups_applied,
+            "limits_applied": None if state.limits_applied is None else _limits_document(state.limits_applied),
             "restores": {cid: {"id": r.id, "backup": r.backup} for cid, r in state.restores.items()},
         }
         # It holds every world's secrets, so only its owner reads it.
@@ -260,6 +266,18 @@ def _service(document: Mapping[str, Any]) -> Service:
     )
 
 
+def _limits_document(limits: Mapping[str, Limits]) -> dict[str, dict[str, int]]:
+    return {cid: {"memory_b": own.memory_b, "cpus": own.cpus} for cid, own in limits.items()}
+
+
+def _limits(document: Mapping[str, Any]) -> dict[str, Limits]:
+    return {cid: Limits(memory_b=cast(int, d["memory_b"]), cpus=cast(int, d["cpus"])) for cid, d in document.items()}
+
+
+def _limits_applied(document: Mapping[str, Any] | None) -> dict[str, Limits] | None:
+    return None if document is None else _limits(document)
+
+
 def _services_applied(document: object) -> dict[str, int | None] | None:
     """A state.json from a release before the web map lists the services without ports; none of
     them published one."""
@@ -274,6 +292,7 @@ def _generation_document(generation: Generation) -> dict[str, object]:
         "children": {c: _child_document(d) for c, d in generation.children.items()},
         "services": {s: _service_document(d) for s, d in generation.services.items()},
         "backups": generation.backups,
+        "limits": _limits_document(generation.limits),
     }
 
 
@@ -285,4 +304,5 @@ def _generation(document: Mapping[str, Any]) -> Generation:
         children={c: _child(d) for c, d in cast(dict[str, Any], document["children"]).items()},
         services={s: _service(d) for s, d in cast(dict[str, Any], document.get("services", {})).items()},
         backups=cast(str, document.get("backups", "")),
+        limits=_limits(document.get("limits", {})),
     )

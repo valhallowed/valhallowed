@@ -34,6 +34,12 @@
         }
       }
     },
+    "shortfalls": {
+      "description": "What the install asks of the host that the host lacks, as the host check finds it each time status is asked (docs/architecture.md, Host check): one entry for each memory or CPU shortfall, and for each disk of each world. Memory and CPUs are the newest generation's limits, which the manifest asks for, so an increase that still waits for vhd apply already warns. A disk is judged on what its world's runtime last reported, so a world with no report, or none of that disk, has no entry. Absent when there is no shortfall. A shortfall stops no world.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/shortfall" }
+    },
     "worlds": {
       "description": "Each world of the install, keyed by its save name.",
       "type": "object",
@@ -48,6 +54,38 @@
     }
   },
   "$defs": {
+    "shortfall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "asked", "has"],
+      "properties": {
+        "kind": {
+          "description": "memory: the worlds' memory limits added up are more than the host's memory, so a world may be killed for memory under load. cpus: the worlds' CPU limits added up are more than the host's CPUs, so worlds may contend for CPU under load, which slows them without failing one. disk: a world's disk, named by world and holds, has less free than that world needs.",
+          "enum": ["memory", "cpus", "disk"]
+        },
+        "asked": {
+          "description": "What the install asks, which is more than has: bytes for memory and disk, a number of CPUs for cpus. For a disk, the free bytes that disk must keep.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "has": {
+          "description": "What the host has, in the same unit: its memory, the CPUs the control plane may run on, or the disk's free bytes as its world's runtime reported them.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "world": {
+          "description": "For a disk: the world whose runtime reported it.",
+          "$ref": "../schema/manifest.schema.json#/$defs/save_name"
+        },
+        "holds": {
+          "description": "For a disk: data, the disk holding the world's data volume, with less than the 1 GiB a restore keeps free, so a restore of that world is refused; backups, the disk holding the world's backups folder, with less than the 1 GiB a runtime keeps free when it takes a backup, so its runtime takes none; with more, a backup can still be refused for a large save, so no entry does not prove backups run. Each 1 GiB is the control plane's own threshold, which a test holds equal to the runtime's reserve.",
+          "enum": ["data", "backups"]
+        }
+      },
+      "if": { "properties": { "kind": { "const": "disk" } } },
+      "then": { "required": ["world", "holds"] },
+      "else": { "not": { "anyOf": [{ "required": ["world"] }, { "required": ["holds"] }] } }
+    },
     "world": {
       "type": "object",
       "additionalProperties": false,

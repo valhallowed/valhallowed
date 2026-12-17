@@ -1,0 +1,12 @@
+# Two worlds with limits of their own: the first at the most memory and CPUs the schema takes, the second at the least.
+schema = 1
+
+[world.Meadowfold]
+port = 2456
+memory = "1024GiB"
+cpus = 64
+
+[world.Ashwake]
+port = 2459
+memory = "3072MiB"
+cpus = 1

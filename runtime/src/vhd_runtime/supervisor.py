@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import random
+import shutil
 import signal
 import subprocess
 import time
@@ -37,6 +38,8 @@ WORLD_STALE_AFTER = 3
 # The final players check trusts a count only this many intervals old, as the control plane
 # does: an older one may predate a player who joined since.
 EMPTY_WITHIN = 1.5
+# Reports a disk measurement may hang through before its reading is dropped from them.
+DISK_STALE_REPORTS = 3
 HELD_AFTER_OBJECTS = "the world loaded with no objects where it last held {last}; stopped before its first autosave"
 HELD_OVER_SAVE = "the world loaded with no objects although a save existed; stopped before its first autosave"
 HELD_UNREPORTED = (
@@ -186,7 +189,14 @@ class Supervisor:
     executor: Executor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
     # Checks Steam's public game build off the loop, apart from the backups, so neither waits on the other.
     checker: Executor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
+    # Measures the disks off the loop, apart from the others: a disk that hangs delays no report.
+    measurer: Executor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
     wall: Callable[[], datetime] = lambda: datetime.now(UTC)
+    # The disks' newest reading, and the measurement under way off the loop.
+    _disk: status.Disk = field(default_factory=status.Disk, init=False)
+    _measuring: Future[status.Disk] | None = field(default=None, init=False)
+    # Reports sent since the measurement under way was started, which a hung disk keeps counting.
+    _measure_waited: int = field(default=0, init=False)
     _stop: bool = field(default=False, init=False)
     _problem: str | None = field(default=None, init=False)
     _remembered: int | None = field(default=None, init=False)
@@ -799,11 +809,49 @@ class Supervisor:
             report["failure"] = self._backup_failure
         return report
 
+    def _measure_disks(self) -> None:
+        """Take in the newest measurement of the disks holding the data volume and the backups folder,
+        which the control plane's host check judges, and start the next. It runs off the loop: a call on
+        a disk that hangs would stop the loop reporting, so a report carries the newest reading taken,
+        and none before the first. Both disks are measured in one call, so once it has hung through
+        DISK_STALE_REPORTS reports the reading is dropped: an old reading would hide a disk filling up."""
+        if self._measuring is not None and self._measuring.done():
+            self._disk = self._measuring.result()
+            self._measuring = None
+        if self._measuring is None:
+            self._measure_waited = 0
+            self._measuring = self.measurer.submit(self._disk_free)
+            if self._measuring.done():
+                self._disk = self._measuring.result()
+                self._measuring = None
+        else:
+            self._measure_waited += 1
+            if self._measure_waited >= DISK_STALE_REPORTS:
+                self._disk = status.Disk()
+
+    def _disk_free(self) -> status.Disk:
+        """The free bytes of each disk. Observations fail soft: a disk that cannot be measured is left
+        out. Runs off the loop."""
+        disk: status.Disk = {}
+        try:
+            disk["data_free_b"] = shutil.disk_usage(self.paths.data).free
+        except OSError:
+            pass
+        try:
+            disk["backups_free_b"] = shutil.disk_usage(self.paths.backups).free
+        except OSError:
+            pass
+        return disk
+
     def _report(self, reporter: status.Reporter, report: status.RuntimeStatus) -> None:
-        """Send a report, with the world's backups, its newest restore and what checks of Steam found."""
+        """Send a report, with the world's backups, its free disk, its newest restore and what checks
+        of Steam found."""
         backed_up = self._backups_status()
         if backed_up is not None:
             report["backups"] = backed_up
+        self._measure_disks()
+        if self._disk:
+            report["disk"] = self._disk.copy()
         if self._restore_report is not None:
             report["restore"] = self._restore_report
         update: status.Update = {}

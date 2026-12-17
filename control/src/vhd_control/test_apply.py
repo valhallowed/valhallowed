@@ -12,12 +12,12 @@ from vhd_control import client, layout
 from vhd_control.apply import MAKE_BACKUP_FOLDERS, WAIT_TIMEOUT_S, Apply, Refused
 from vhd_control.daemon import Daemon
 from vhd_control.docker import DockerError
-from vhd_control.manifest import load
+from vhd_control.manifest import Limits, load
 from vhd_control.reconcile import Restore, reconcile
 from vhd_control.render import STOP_GRACE
 from vhd_control.status import StatusBook
 from vhd_control.store import Store
-from vhd_control.test_daemon import ASHWAKE, BACKUP, MEADOWFOLD, PASSWORD, SCHEMAS, TWO_WORLDS
+from vhd_control.test_daemon import ASHWAKE, BACKUP, DEFAULT_LIMITS, MEADOWFOLD, PASSWORD, SCHEMAS, TWO_WORLDS
 
 IMAGES = {
     "control-plane": "ghcr.io/valhallowed/control-plane:0.1.0@sha256:" + "a" * 64,
@@ -208,6 +208,48 @@ def test_the_rendered_install_mounts_each_world_only_its_own_generation(setup: S
     assert "ports" not in control_plane
     assert services["vhd"] == {"image": IMAGES["control-plane"], "profiles": ["tools"]}
     assert services["web-map"]["ports"] == ["8456:8456"]
+
+
+def test_each_world_runs_under_the_limits_the_manifest_gives_it_or_the_schema_defaults(setup: Setup) -> None:
+    (setup.install / "manifest.toml").write_text(
+        TWO_WORLDS.replace("port = 2456", 'port = 2456\nmemory = "8GiB"\ncpus = 3')
+    )
+    setup.apply()
+    services = setup.rendered()["services"]
+
+    assert (services[MEADOWFOLD]["mem_limit"], services[MEADOWFOLD]["cpus"]) == (8 * 2**30, 3)
+    for cid in (MEADOWFOLD, ASHWAKE):
+        assert services[cid]["memswap_limit"] == services[cid]["mem_limit"]
+    assert (services[ASHWAKE]["mem_limit"], services[ASHWAKE]["cpus"]) == (DEFAULT_LIMITS.memory_b, DEFAULT_LIMITS.cpus)
+    for name in ("control-plane", "database", "intake", "web-map"):
+        assert "mem_limit" not in services[name]
+        assert "memswap_limit" not in services[name]
+        assert "cpus" not in services[name]
+    assert Store(setup.volume).load().limits_applied == {
+        MEADOWFOLD: Limits(8 * 2**30, 3),
+        ASHWAKE: DEFAULT_LIMITS,
+    }
+
+
+def test_a_limit_change_recreates_only_its_world_and_restarts_it_only_when_confirmed(setup: Setup) -> None:
+    setup.apply()
+    ashwake = setup.rendered()["services"][ASHWAKE]
+    setup.docker.running = [MEADOWFOLD, ASHWAKE]
+    setup.players("Meadowfold", 2)
+    setup.players("Ashwake", 0)
+    (setup.install / "manifest.toml").write_text(TWO_WORLDS.replace("port = 2456", 'port = 2456\nmemory = "8GiB"'))
+
+    with pytest.raises(Refused, match=r"restarts Meadowfold \(2 player\(s\)\)"):
+        setup.apply()
+    setup.apply(disconnect_players=True)
+
+    assert setup.rendered()["services"][MEADOWFOLD]["mem_limit"] == 8 * 2**30
+    assert setup.rendered()["services"][ASHWAKE] == ashwake
+    assert not any(ASHWAKE in args for args in setup.docker.streamed if "stop" in args)
+    state = Store(setup.volume).load()
+    assert state.limits_applied is not None
+    assert state.limits_applied[MEADOWFOLD].memory_b == 8 * 2**30
+    assert state.override == {"generation": 2, "worlds": {"Meadowfold": 2}}
 
 
 def test_each_world_gets_its_map_export_directory_made_by_the_runtime_image_and_user(setup: Setup) -> None:
