@@ -223,7 +223,8 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   cannot write it keeps running and keeps logging to Docker. `vhd apply`
   makes each child's folder, as its own user, before the child first mounts
   it, as it makes a world's map export directory. A game runtime's log is its
-  supervisor's, which carries the game server's own output.
+  supervisor's, which carries the game server's own output. The control plane
+  keeps its own log the same way, in its own volume, and serves it alike.
 - **Failure domain.** Needed to start or change an install, not to keep it
   running. If it stops at steady state, children keep running on the last good
   generation.
@@ -501,9 +502,9 @@ markers and journal entries are records, never commands.
 - **The broker creates every command.** It is a data-layer service of its own
   (G14), from the data-layer image, with its own database role (B4). A
   command's row is both its place in its world's queue and its audit: who
-  issued it, for which world and player, its verb and arguments, its
-  idempotency key, when it was issued, handed over and finished, and its
-  outcome with why. Only the broker writes it. The plugin reports each outcome
+  issued it, for which world and which player if any, its verb and
+  arguments, its idempotency key, when it was issued, handed over and
+  finished, and its outcome with why. Only the broker writes it. The plugin reports each outcome
   to the broker, never to the database.
 - **A world takes its commands by polling.** The plugin asks the broker for its
   world's commands each poll interval and reports each outcome; the game
