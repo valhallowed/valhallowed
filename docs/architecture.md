@@ -669,7 +669,10 @@ Follows from G4 and G12.
    is already built comes first; the rest lands with the capability or
    control-plane work that keeps it, before that work's code.
 4. **Capabilities, one release at a time,** each passing its acceptance
-   material and each shipping with its bring-your-own settings (G3).
+   material and each shipping with its bring-your-own settings (G3). In-game
+   commands lead them, from the broker and a player's first teleport, since
+   the web map's chat, the chat relay and the assistant all issue through the
+   broker.
 5. **Control-plane work, one release at a time, beside the capabilities:**
    operator actions (world import and export, backups, logs), the update policy,
    the host check, exposure profiles, each world's resource limits, the TUI and
@@ -677,7 +680,8 @@ Follows from G4 and G12.
    history cannot move onto an install without them. Each world's resource
    limits and the host check follow, so an install with several worlds can
    trust its bounds; logs, exposure profiles, the TUI and the admin console
-   come after them. Importing a pre-1.0 save
+   come after them, logs first, beside the broker, and exposure profiles once
+   O12 is settled. Importing a pre-1.0 save
    follows, once the game facts it rests on are settled on a real server: the
    save's files, which save loads when both formats exist, and whether the
    server converts and removes the pre-1.0 one.
