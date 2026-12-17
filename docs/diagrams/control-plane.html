@@ -336,7 +336,7 @@
       { f: 'gr', t: 'cp', l: 'status: newest backup 12 minutes old', dash: true, d: 'Each world names its backups in its status, so the control plane mounts no world’s backups.' },
       { f: 'cp', t: 'ui', l: 'backups', dash: true, d: 'The world list shows each world’s newest backup and its age. A failed backup says why.' }
     ] },
-    logs: { label: 'Logs', cap: 'Each child keeps a bounded log file of its own in the install’s logs volume, as well as the log Docker keeps. The control plane reads them all and writes none.', steps: [
+    logs: { label: 'Logs', cap: 'Each child keeps a bounded log file of its own in the install’s logs volume, as well as the log Docker keeps. The control plane reads them all and writes none of theirs.', steps: [
       { f: 'sm', t: 'cp', l: 'vhd apply', d: 'It creates the logs volume, and makes each world’s folder in it as the game runtime’s own user, in a one-off container, before the world first mounts it.' },
       { f: 'cp', t: 'gr', l: 'mounts its own folder', d: 'Each game runtime gets its own folder of the logs volume alone, writable, so no world reaches another’s log. The control plane gets the whole volume, read-only.' },
       { f: 'gr', t: 'gr', l: 'game output into the log', d: 'The supervisor reads the game server’s output a line at a time, off its loop, and logs it as it logs its own lines. A line is one event, and the world’s password is never in one.' },
