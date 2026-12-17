@@ -9,7 +9,7 @@ import threading
 from datetime import UTC, datetime
 from typing import Any, TextIO
 
-from vhd_control import client, layout, manifest
+from vhd_control import client, filelog, layout, manifest
 from vhd_control.apply import Apply, Refused
 from vhd_control.daemon import Daemon
 from vhd_control.docker import Cli, DockerError
@@ -52,7 +52,9 @@ def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> int:
     )
     commands.add_parser("daemon", help="run the control plane; Compose starts it")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="vhd %(levelname)s %(message)s", stream=sys.stderr)
+    logging.basicConfig(level=logging.INFO, format=filelog.LOG_FORMAT, stream=sys.stderr)
+    if args.command == "daemon":
+        filelog.attach(layout.CONTROL_LOG_FILE, logging.getLogger())
     schemas = Schemas(layout.SCHEMAS)
     try:
         if args.command == "validate":

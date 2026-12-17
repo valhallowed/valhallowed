@@ -40,6 +40,9 @@ INSTALL_LOGS = Path("/install-logs")
 # The control API's socket, in a volume only the control plane and vhd mount.
 CONTROL_DIR = Path("/run/vhd-control")
 CONTROL_SOCKET = CONTROL_DIR / "control.sock"
+# The control plane's own log, in its own volume: it mounts every other child's folder read-only,
+# so a folder of its own in the logs volume would need a second, writable mount of that volume.
+CONTROL_LOG_FILE = CONTROL_DIR / "control-plane.log"
 # The schemas the release ships, schema/ and contracts/, inside the control plane's image.
 SCHEMAS = Path("/opt/vhd")
 # Where Docker's socket appears in vhd, and only there.
