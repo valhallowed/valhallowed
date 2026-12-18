@@ -1,7 +1,8 @@
 """A data-layer service's log file, beside its log to Docker (docs/architecture.md, Logs).
 
 The file handler runs on a thread of its own behind a bounded queue, so a disk that hangs can only
-cost file lines, never hold up the process that logs."""
+cost file lines, never hold up the process that logs. control/, runtime/ and data/ each keep a copy
+of this module, since each image ships its own package alone: a fix to one is made to all three."""
 
 import atexit
 import logging
