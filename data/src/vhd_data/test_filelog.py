@@ -185,6 +185,8 @@ def test_each_service_writes_its_log_file_in_its_folder(
     finally:
         for listener in started:
             listener.stop()
+            for handler in listener.handlers:
+                handler.close()
         for handler in root.handlers[len(before) :]:
             root.removeHandler(handler)
             handler.close()

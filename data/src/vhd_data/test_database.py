@@ -481,12 +481,19 @@ def logged(caplog: pytest.LogCaptureFixture, text: str) -> bool:
     return False
 
 
+def probe(running: Running, user: str) -> None:
+    """Sign in as a user no install has, so PostgreSQL logs a line that names it."""
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(
+            host="127.0.0.1", port=running.port, dbname="vhd", user=user, password="x" * 32, connect_timeout=5
+        )
+
+
 def test_postgresqls_own_output_reaches_the_services_log(running: Running, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO", logger="vhd_data.database")
-    with pytest.raises(Unavailable):
-        running.intake("y" * 32).check()
+    probe(running, "vhd_probe_output")
 
-    assert logged(caplog, 'password authentication failed for user "intake"')
+    assert logged(caplog, 'password authentication failed for user "vhd_probe_output"')
 
 
 def test_a_failed_role_statement_logs_no_password(running: Running, caplog: pytest.LogCaptureFixture) -> None:
@@ -495,8 +502,10 @@ def test_a_failed_role_statement_logs_no_password(running: Running, caplog: pyte
     # A name PostgreSQL reserves: its CREATE ROLE fails, and carries the password.
     with running.owner() as connection, pytest.raises(psycopg.Error, match="reserved"):
         schema.apply(connection, "vhd", {"pg_vhd_check": secret})
+    # PostgreSQL logs an error, with its statement, before it answers the client, and the output is
+    # one pipe in order: once a line written after the answer is logged, the statement would be too.
+    probe(running, "vhd_probe_statement")
 
-    assert logged(caplog, "reserved")
-    # PostgreSQL writes a failed statement right after its error; it has had its moment.
-    threading.Event().wait(0.5)
+    assert logged(caplog, 'for user "vhd_probe_statement"')
+    assert any("reserved" in message for message in caplog.messages)
     assert not any(secret in message for message in caplog.messages)
