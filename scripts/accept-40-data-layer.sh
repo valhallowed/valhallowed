@@ -4,7 +4,7 @@
 # publishes a port, the manifest's. See accept.sh for the ACCEPT_ variables.
 set -euo pipefail
 
-for entry in "database:$ACCEPT_DATABASE" "intake:$ACCEPT_INTAKE" "web-map:$ACCEPT_WEB_MAP"; do
+for entry in "database:$ACCEPT_DATABASE" "intake:$ACCEPT_INTAKE" "web-map:$ACCEPT_WEB_MAP" "broker:$ACCEPT_BROKER"; do
   service=${entry%%:*} container=${entry#*:}
   expected_ports='{}'
   [[ $service != web-map ]] || expected_ports="{\"8456/tcp\":[{\"HostIp\":\"\",\"HostPort\":\"$ACCEPT_WEB_MAP_PORT\"}]}"

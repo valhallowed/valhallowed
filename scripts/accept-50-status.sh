@@ -3,7 +3,7 @@
 # services running. See accept.sh for the ACCEPT_ variables.
 set -euo pipefail
 
-for entry in "database:$ACCEPT_DATABASE" "intake:$ACCEPT_INTAKE" "web-map:$ACCEPT_WEB_MAP"; do
+for entry in "database:$ACCEPT_DATABASE" "intake:$ACCEPT_INTAKE" "web-map:$ACCEPT_WEB_MAP" "broker:$ACCEPT_BROKER"; do
   service=${entry%%:*} container=${entry#*:}
   if ! grep -q "^$service service: running" <<< "$ACCEPT_STATUS"; then
     echo "accept: vhd status does not show the $service service running:" >&2
