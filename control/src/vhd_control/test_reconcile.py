@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -87,38 +88,44 @@ def tokens(*values: str) -> Callable[[], str]:
 
 INTAKE_PASSWORD = "i" * 32
 WEB_MAP_PASSWORD = "w" * 32
+BROKER_PASSWORD = "k" * 32
 
 
 def test_the_database_holds_every_role_password_and_each_service_only_its_own() -> None:
     generation = reconcile(
-        settings(World("Meadowfold", 2456, None, LIMITS)), None, token=tokens(INTAKE_PASSWORD, WEB_MAP_PASSWORD)
+        settings(World("Meadowfold", 2456, None, LIMITS)),
+        None,
+        token=tokens(INTAKE_PASSWORD, WEB_MAP_PASSWORD, BROKER_PASSWORD),
     )
     assert generation.services["database"].secrets == {
-        "contract": 2,
-        "passwords": {"intake": INTAKE_PASSWORD, "web_map": WEB_MAP_PASSWORD},
+        "contract": 3,
+        "passwords": {"intake": INTAKE_PASSWORD, "web_map": WEB_MAP_PASSWORD, "broker": BROKER_PASSWORD},
     }
     assert generation.services["intake"].secrets == {"contract": 1, "password": INTAKE_PASSWORD}
     assert generation.services["web-map"].secrets == {"contract": 2, "password": WEB_MAP_PASSWORD}
-    assert INTAKE_PASSWORD not in repr(generation)
-    assert WEB_MAP_PASSWORD not in repr(generation)
+    assert generation.services["broker"].secrets == {"contract": 1, "password": BROKER_PASSWORD}
+    for password in (INTAKE_PASSWORD, WEB_MAP_PASSWORD, BROKER_PASSWORD):
+        assert password not in repr(generation)
 
 
 def test_passwords_carry_on_from_the_generation_before() -> None:
-    token = tokens("a" * 32, "b" * 32, "c" * 32, "d" * 32)
+    token = tokens(*(letter * 32 for letter in "abcdef"))
     first = reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), None, token=token)
     second = reconcile(settings(World("Meadowfold", 2457, None, LIMITS)), first, token=token)
     assert second.number == 2
     assert second.services["intake"].secrets["password"] == "a" * 32
     assert second.services["web-map"].secrets["password"] == "b" * 32
+    assert second.services["broker"].secrets["password"] == "c" * 32
     # With the state lost, there is no generation before, and new passwords.
     lost = reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), None, token=token)
-    assert lost.services["intake"].secrets["password"] == "c" * 32
-    assert lost.services["web-map"].secrets["password"] == "d" * 32
+    assert lost.services["intake"].secrets["password"] == "d" * 32
+    assert lost.services["web-map"].secrets["password"] == "e" * 32
+    assert lost.services["broker"].secrets["password"] == "f" * 32
 
 
 def test_a_generation_from_before_the_web_map_role_keeps_intake_and_gains_web_map() -> None:
     meadowfold = settings(World("Meadowfold", 2456, None, LIMITS))
-    current = reconcile(meadowfold, None, token=tokens(INTAKE_PASSWORD, WEB_MAP_PASSWORD))
+    current = reconcile(meadowfold, None, token=tokens(INTAKE_PASSWORD, WEB_MAP_PASSWORD, BROKER_PASSWORD))
     reporting = {"status_url": STATUS_URL, "status_interval_s": STATUS_INTERVAL_S}
     # What a release before the web map's role left: the database holds intake's password alone.
     before = Generation(
@@ -137,10 +144,14 @@ def test_a_generation_from_before_the_web_map_role_keeps_intake_and_gains_web_ma
         },
     )
 
-    after = reconcile(meadowfold, before, token=tokens("n" * 32))
+    after = reconcile(meadowfold, before, token=tokens("n" * 32, "m" * 32))
 
     assert after.number == 5
-    assert after.services["database"].secrets["passwords"] == {"intake": INTAKE_PASSWORD, "web_map": "n" * 32}
+    assert after.services["database"].secrets["passwords"] == {
+        "intake": INTAKE_PASSWORD,
+        "web_map": "n" * 32,
+        "broker": "m" * 32,
+    }
     assert after.services["intake"] == before.services["intake"]
     assert after.services["web-map"].secrets == {"contract": 2, "password": "n" * 32}
 
@@ -286,3 +297,46 @@ def test_a_restore_alone_restarts_no_game_and_any_other_change_still_does() -> N
     assert not asked.restarts(plain)
     assert not asked.restarts(another)
     assert asked.restarts(with_password)
+
+
+def test_the_broker_holds_the_commands_settings_and_knows_each_world_by_its_service_name() -> None:
+    teleporting = Commands(enabled=True, world_per_minute=120, player_per_minute=20, expire_after_s=300, teleport=True)
+    worlds = (World("Meadowfold", 2456, None, LIMITS), World("Ashwake", 2459, None, LIMITS))
+    generation = reconcile(replace(settings(*worlds), commands=teleporting), None)
+
+    broker = generation.services["broker"]
+    assert broker.generation["database"] == {"host": "database", "port": 5432, "name": "vhd", "user": "broker"}
+    assert broker.generation["worlds"] == {child_id("Ashwake"): "Ashwake", child_id("Meadowfold"): "Meadowfold"}
+    assert broker.generation["commands"] == {
+        "enabled": True,
+        "world_per_minute": 120,
+        "player_per_minute": 20,
+        "expire_after_s": 300,
+        "verbs": {"teleport": True},
+    }
+    assert broker.port is None
+    assert broker.mounts == ()
+
+
+def test_a_commands_change_is_a_new_generation_for_the_broker_alone() -> None:
+    meadowfold = settings(World("Meadowfold", 2456, None, LIMITS))
+    first = reconcile(meadowfold, None)
+    on = replace(meadowfold, commands=replace(COMMANDS, enabled=True))
+    second = reconcile(on, first)
+
+    assert second.number == first.number + 1
+    assert second.children == first.children
+    assert {name for name in second.services if second.services[name] != first.services[name]} == {"broker"}
+    assert second.services["broker"].generation["commands"]["enabled"] is True  # type: ignore[index]
+
+
+def test_every_world_is_handed_the_brokers_address() -> None:
+    generation = reconcile(settings(World("Meadowfold", 2456, None, LIMITS)), None)
+
+    (child,) = generation.children.values()
+    assert child.generation["contract"] == 5
+    assert child.generation["plugin"] == {
+        "status_interval_s": STATUS_INTERVAL_S,
+        "intake_url": "http://intake:9458/events",
+        "broker_url": "http://broker:9459/",
+    }

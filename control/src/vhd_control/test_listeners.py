@@ -91,7 +91,7 @@ def test_a_service_report_is_recorded_only_from_its_own_container(status_url: tu
 
 def test_a_service_report_that_breaks_its_contract_is_dropped(status_url: tuple[str, StatusBook]) -> None:
     url, book = status_url
-    assert post(url, json.dumps({**SERVICE_REPORT, "service": "broker"}).encode()) == 400
+    assert post(url, json.dumps({**SERVICE_REPORT, "service": "chat-relay"}).encode()) == 400
     assert post(url, json.dumps({**SERVICE_REPORT, "world": "Meadowfold"}).encode()) == 400
     assert book.view("Meadowfold").report is None
 

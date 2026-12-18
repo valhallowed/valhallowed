@@ -18,17 +18,19 @@ from pathlib import PurePosixPath
 from typing import cast
 
 from vhd_control import layout
-from vhd_control.manifest import Backups, InvalidSettings, Limits, Settings, Updates, World
+from vhd_control.manifest import Backups, Commands, InvalidSettings, Limits, Settings, Updates, World
 from vhd_control.naming import child_id
 
 STATUS_URL = f"http://{layout.CONTROL_PLANE}:{layout.STATUS_PORT}/status"
 # Where each world's plugin posts telemetry (B2).
 INTAKE_URL = f"http://{layout.INTAKE}:{layout.INTAKE_PORT}/events"
+# Where each world's plugin asks for its commands and reports their outcomes (B3).
+BROKER_URL = f"http://{layout.BROKER}:{layout.BROKER_PORT}/"
 STATUS_INTERVAL_S = 5
 # A world reserves its port through port+2 (Game facts).
 WORLD_PORTS = 3
 # The database roles the services sign in as, each with a generated password.
-ROLES = (layout.INTAKE_ROLE, layout.WEB_MAP_ROLE)
+ROLES = (layout.INTAKE_ROLE, layout.WEB_MAP_ROLE, layout.BROKER_ROLE)
 # What a runtime adopts in place from a newer generation (B1): a change to these alone restarts no
 # game, so it never waits for an empty world.
 LIVE = ("backups", "updates")
@@ -153,7 +155,7 @@ def reconcile(
                 f"worlds {children[cid].world!r} and {world.name!r} would share the service name {cid}; rename one"
             )
         children[cid] = _child(world, settings.backups, settings.updates, restores.get(cid))
-    services = _services(children, _passwords(previous, token), settings.web_map_port)
+    services = _services(children, _passwords(previous, token), settings.web_map_port, settings.commands)
     backups = settings.backups.path
     limits = {child_id(world.name): world.limits for world in settings.worlds}
     if (
@@ -183,9 +185,9 @@ def _child(world: World, backups: Backups, updates: Updates, restore: Restore | 
     if world.password is not None:
         secrets["password"] = world.password
     generation: dict[str, object] = {
-        "contract": 4,
+        "contract": 5,
         "world": {"name": world.name, "port": world.port},
-        "plugin": {"status_interval_s": STATUS_INTERVAL_S, "intake_url": INTAKE_URL},
+        "plugin": {"status_interval_s": STATUS_INTERVAL_S, "intake_url": INTAKE_URL, "broker_url": BROKER_URL},
         "backups": {"every_s": backups.every_s, "keep": backups.keep, "keep_daily": backups.keep_daily},
         "updates": {"policy": updates.policy, "every_s": updates.every_s},
         "status_url": STATUS_URL,
@@ -209,15 +211,19 @@ def _passwords(previous: Generation | None, token: Token) -> dict[str, str]:
     return {role: held.get(role) or token() for role in ROLES}
 
 
-def _services(children: Mapping[str, Child], passwords: Mapping[str, str], web_map_port: int) -> dict[str, Service]:
-    """The data layer's documents. Intake takes telemetry from the worlds the generation runs,
-    each known by its Compose service name, so a world the manifest dropped is refused from now on."""
+def _services(
+    children: Mapping[str, Child], passwords: Mapping[str, str], web_map_port: int, commands: Commands
+) -> dict[str, Service]:
+    """The data layer's documents. Intake takes telemetry from the worlds the generation runs, and
+    the broker hands them commands, each world known by its Compose service name, so a world the
+    manifest dropped is refused from now on."""
+    worlds = {cid: child.world for cid, child in sorted(children.items())}
     reporting = {"status_url": STATUS_URL, "status_interval_s": STATUS_INTERVAL_S}
     return {
         layout.DATABASE: Service(
             name=layout.DATABASE,
             generation={"contract": 1, **reporting},
-            secrets={"contract": 2, "passwords": dict(passwords)},
+            secrets={"contract": 3, "passwords": dict(passwords)},
         ),
         layout.INTAKE: Service(
             name=layout.INTAKE,
@@ -225,7 +231,7 @@ def _services(children: Mapping[str, Child], passwords: Mapping[str, str], web_m
                 "contract": 1,
                 **reporting,
                 "database": _database(layout.INTAKE_ROLE),
-                "worlds": {cid: child.world for cid, child in sorted(children.items())},
+                "worlds": worlds,
             },
             secrets={"contract": 1, "password": passwords[layout.INTAKE_ROLE]},
         ),
@@ -243,6 +249,23 @@ def _services(children: Mapping[str, Child], passwords: Mapping[str, str], web_m
             secrets={"contract": 2, "password": passwords[layout.WEB_MAP_ROLE]},
             port=web_map_port,
             mounts=tuple(sorted(children)),
+        ),
+        layout.BROKER: Service(
+            name=layout.BROKER,
+            generation={
+                "contract": 1,
+                **reporting,
+                "database": _database(layout.BROKER_ROLE),
+                "worlds": worlds,
+                "commands": {
+                    "enabled": commands.enabled,
+                    "world_per_minute": commands.world_per_minute,
+                    "player_per_minute": commands.player_per_minute,
+                    "expire_after_s": commands.expire_after_s,
+                    "verbs": {"teleport": commands.teleport},
+                },
+            },
+            secrets={"contract": 1, "password": passwords[layout.BROKER_ROLE]},
         ),
     }
 
