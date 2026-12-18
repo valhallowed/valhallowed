@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from vhd_data import filelog
+from vhd_data import database, filelog
 from vhd_data.database import OUTPUT_LINE_MAX, Database, Paths, forward_output
 from vhd_data.documents import Documents, IncompleteDocuments, InvalidDocuments, Reader
 
@@ -48,11 +48,11 @@ def test_a_refusal_is_logged_once_until_it_changes_or_a_generation_is_read(caplo
 
 def test_postgresqls_output_reaches_the_log_a_line_at_a_time(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level("INFO", logger="vhd_data.database")
-    forward_output(io.BytesIO(b"LOG:  database system is ready\nWARNING:  odd\x1b[0m\r\nlast"))
+    forward_output(io.BytesIO(b"LOG:  database system is ready\nWARNING:  odd\x1b[0m\xc2\x9b2J\r\nlast"))
 
     assert caplog.messages == [
         "postgres: LOG:  database system is ready",
-        "postgres: WARNING:  odd?[0m",
+        "postgres: WARNING:  odd?[0m?2J",
         "postgres: last",
     ]
 
@@ -85,6 +85,20 @@ def test_a_stalled_log_file_never_holds_up_postgresqls_output_reader() -> None:
 
         assert not reader.is_alive()
     finally:
-        release.set()
-        listener.stop()
         logger.removeHandler(next(h for h in logger.handlers if isinstance(h, filelog._Queue)))
+        release.set()
+        # The queue may still be full: stop as the process's exit does, which allows for that.
+        filelog._stop(listener)
+
+
+def test_a_reader_that_can_log_no_more_still_reads_postgresqls_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("no logging")
+
+    monkeypatch.setattr(database._log, "info", broken)
+    monkeypatch.setattr(database._log, "exception", lambda *args, **kwargs: None)
+    stream = io.BytesIO(b"line\n" * 100_000)
+
+    forward_output(stream)
+
+    assert stream.read() == b""

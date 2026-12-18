@@ -38,15 +38,27 @@ STOP_TIMEOUT_S = 50
 OUTPUT_LINE_MAX = 4096
 # How long the service waits, once PostgreSQL has exited, for its last output to be logged.
 READER_JOIN_S = 1.0
-# Control characters but the tab: a line is one event, and a terminal reads the log.
-UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+# Control characters but the tab, C1's among them: a line is one event, and a terminal reads the log.
+UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+# What the reader reads at a time once it can log no more, so PostgreSQL never blocks on its output.
+DISCARD_BYTES = 65536
 
 _log = logging.getLogger(__name__)
 
 
 def forward_output(stream: IO[bytes]) -> None:
     """Log each line of PostgreSQL's output as one event, until it ends. A line over OUTPUT_LINE_MAX
-    bytes is cut and says so."""
+    bytes is cut and says so. Should logging a line fail, the rest of the output is read and
+    dropped: PostgreSQL blocks on a pipe no one reads."""
+    try:
+        _forward(stream)
+    except Exception:
+        _log.exception("PostgreSQL's output can no longer be logged; dropping the rest of it")
+        while stream.read(DISCARD_BYTES):
+            pass
+
+
+def _forward(stream: IO[bytes]) -> None:
     while raw := stream.readline(OUTPUT_LINE_MAX):
         cut = len(raw) == OUTPUT_LINE_MAX and not raw.endswith(b"\n")
         if cut:
