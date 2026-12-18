@@ -86,8 +86,10 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
 
-    def reply(self, code: HTTPStatus, document: object | None = None) -> None:
-        body = b"" if document is None else json.dumps(document).encode()
+    def reply(self, code: HTTPStatus, document: object | None = None, ascii_only: bool = True) -> None:
+        """ascii_only=False writes the text as UTF-8 rather than escaped, for a document that cannot
+        hold a lone surrogate, as a log's lines, decoded with replacement, cannot."""
+        body = b"" if document is None else json.dumps(document, ensure_ascii=ascii_only).encode()
         self.send_response(code)
         if document is not None:
             self.send_header("Content-Type", "application/json")
@@ -283,9 +285,13 @@ def logs_request(query: str) -> dict[str, Any] | str:
     except ValueError as error:
         return f"the query cannot be read: {error}"
     document: dict[str, Any] = {"contract": 1}
+    seen: set[str] = set()
     for key, value in pairs:
-        if key in document:
+        if key in seen:
             return f"the query gives {key} more than once"
+        if key == "contract":
+            return "the query names no contract: GET /logs's is version 1"
+        seen.add(key)
         if key == "lines" and value.isascii() and value.isdigit() and len(value) <= QUERY_DIGITS:
             document[key] = int(value)
         elif key == "control_plane" and value in ("true", "false"):
@@ -327,9 +333,11 @@ def control_server(daemon: Daemon, path: Path) -> _UnixServer:
             except OSError as error:
                 # The volume is read-only here, so a log that cannot be read is the host's to fix.
                 _log.warning("a log could not be read: %s", error)
-                self.reply(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"the log could not be read: {error.strerror}"})
+                why = error.strerror or type(error).__name__
+                self.reply(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"the log could not be read: {why}"})
                 return
-            self.reply(HTTPStatus.OK, {"contract": 1, "lines": lines})
+            # Escaped, a line's every other character would take six bytes.
+            self.reply(HTTPStatus.OK, {"contract": 1, "lines": lines}, ascii_only=False)
 
         def do_POST(self) -> None:
             """An operator action: validated whole against its contract, then by the control plane

@@ -14,6 +14,9 @@ LOG_FILE = "child.log"
 # A line longer than this many characters is cut, and says so (contracts/control.logs-reply.schema.json).
 LINE_MAX = 8192
 CUT = " [cut]"
+# A reply's lines, at most this many bytes in UTF-8: past it, the oldest are left out
+# (contracts/control.logs.schema.json), so a reply is written well within a request's time.
+REPLY_MAX_BYTES = 4 * 1024 * 1024
 # How much of a file is read back, at most: a little more than the writers' bound, so a file that
 # keeps to it is read whole when its lines are asked for.
 SCAN_MAX_BYTES = 9 * 1024 * 1024
@@ -23,12 +26,20 @@ UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
 
 
 def newest(path: Path, count: int) -> list[str]:
-    """The newest count lines of the log whose current file is path, oldest first: none when it has
-    not been written yet."""
+    """The newest count lines of the log whose current file is path, oldest first, as many as fit in
+    REPLY_MAX_BYTES: none when it has not been written yet. The newest line may be one still being
+    written, and come cut short."""
     lines = _tail(path, count)
     if len(lines) < count:
         lines = _tail(path.with_name(path.name + ".1"), count - len(lines)) + lines
-    return [_printable(raw) for raw in lines]
+    kept: list[str] = []
+    size = 0
+    for line in map(_printable, reversed(lines)):
+        size += len(line.encode())
+        if size > REPLY_MAX_BYTES:
+            break
+        kept.append(line)
+    return kept[::-1]
 
 
 def _tail(path: Path, count: int) -> list[bytes]:

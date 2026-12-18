@@ -18,6 +18,7 @@ from vhd_control.daemon import ActionRefused
 from vhd_control.listeners import MAX_BODY, control_server, status_server
 from vhd_control.naming import child_id
 from vhd_control.status import StatusBook
+from vhd_control.store import Handed
 from vhd_control.test_daemon import BACKUP, PASSWORD, SCHEMAS, Install, reports
 
 REPORT = {"contract": 1, "generation": 1, "world": "Meadowfold", "state": "running", "objects": 10, "players": 2}
@@ -502,4 +503,42 @@ def test_the_query_is_read_as_the_contracts_document() -> None:
     assert listeners.logs_request("control_plane=true&lines=1") == {"contract": 1, "control_plane": True, "lines": 1}
     assert listeners.logs_request("lines=1234567") == {"contract": 1, "lines": "1234567"}
     assert listeners.logs_request("lines=1&lines=2") == "the query gives lines more than once"
+    assert listeners.logs_request("contract=1&lines=1") == "the query names no contract: GET /logs's is version 1"
+    assert listeners.logs_request("lines=%EF%BC%91") == {"contract": 1, "lines": "\uff11"}
+    assert listeners.logs_request("lines=+5") == {"contract": 1, "lines": " 5"}
     assert isinstance(listeners.logs_request("world"), str)
+
+
+def test_a_world_the_manifest_dropped_keeps_its_log_until_vhd_apply_removes_it(
+    logged: Control, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = logged.install.store.load()
+    assert state.generation is not None
+    cid = child_id("Meadowfold")
+    state.handed = {cid: Handed(1, state.generation.children[cid])}
+    state.generation = replace(state.generation, children={})
+    monkeypatch.setattr(logged.install.daemon.store, "load", lambda: state)
+
+    assert client.logs(logged.path, SCHEMAS, {"world": "Meadowfold"}, 1) == [f"{cid} 3"]
+
+
+def test_a_log_that_cannot_be_read_is_a_500_that_says_why(logged: Control) -> None:
+    folder = logged.install.daemon.logs_root / "intake"
+    (folder / "child.log").unlink()
+    (folder / "child.log").mkdir()
+
+    status, reply = get(logged, "/logs?service=intake&lines=1")
+    assert status == http.client.INTERNAL_SERVER_ERROR
+    assert reply["error"] == "the log could not be read: Is a directory"
+
+
+def test_a_line_that_is_not_ascii_is_sent_as_utf_8(logged: Control) -> None:
+    (logged.install.daemon.logs_root / "intake" / "child.log").write_text("Hugin sagði: ᚺ\n")
+
+    connection = client._UnixConnection(logged.path)
+    try:
+        connection.request("GET", "/logs?service=intake&lines=1")
+        body = connection.getresponse().read()
+    finally:
+        connection.close()
+    assert "Hugin sagði: ᚺ".encode() in body
