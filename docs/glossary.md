@@ -177,7 +177,7 @@ since and was seen within three position intervals. docs/architecture.md
 file: in the child's folder of the install's `logs` volume, or for the control
 plane in its own volume. The control plane reads them and serves them through
 the control API. A game runtime's log is its supervisor's, with the game
-server's output.
+server's output; the database's carries PostgreSQL's.
 
 **Manifest** — The one TOML file a server manager writes to configure an
 install. Checked against the manifest schema; never holds secrets.

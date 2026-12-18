@@ -4,11 +4,14 @@ At first start it creates the cluster, owned by the bootstrap role the service r
 signs in over the cluster's socket alone. At every start it applies the schema, roles and
 grants (schema.py) before it reports running, and on each new generation whose passwords
 changed it applies them again. A service signs in over the install network as its own role,
-with its password; nothing else does.
+with its password; nothing else does. PostgreSQL's own output is read a line at a time into
+this process's log, so it reaches the service's log file as well as Docker.
 """
 
+import contextlib
 import logging
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -16,7 +19,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import psycopg
 from psycopg import sql
@@ -32,8 +35,45 @@ POLL_S = 1.0
 # How long PostgreSQL gets to come up, and to stop after a fast shutdown, before it is killed.
 READY_TIMEOUT_S = 60
 STOP_TIMEOUT_S = 50
+# A line of PostgreSQL's output is kept to this many bytes.
+OUTPUT_LINE_MAX = 4096
+# How long the service waits, once PostgreSQL has exited, for its last output to be logged.
+READER_JOIN_S = 1.0
+# Control characters but the tab, C1's among them: a line is one event, and a terminal reads the log.
+UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+# What the reader reads at a time once it can log no more, so PostgreSQL never blocks on its output.
+DISCARD_BYTES = 65536
 
 _log = logging.getLogger(__name__)
+
+
+def forward_output(stream: IO[bytes]) -> None:
+    """Log each line of PostgreSQL's output as one event, until it ends. A line over OUTPUT_LINE_MAX
+    bytes is cut and says so. Should logging a line fail, the rest of the output is read and
+    dropped: PostgreSQL blocks on a pipe no one reads."""
+    try:
+        _forward(stream)
+    except Exception:
+        with contextlib.suppress(Exception):
+            _log.exception("PostgreSQL's output can no longer be logged; dropping the rest of it")
+        # What is there, not a full block: the reader ends as soon as the output does.
+        read = getattr(stream, "read1", stream.read)
+        with contextlib.suppress(OSError, ValueError):
+            while read(DISCARD_BYTES):
+                pass
+
+
+def _forward(stream: IO[bytes]) -> None:
+    while raw := stream.readline(OUTPUT_LINE_MAX):
+        cut = len(raw) == OUTPUT_LINE_MAX and not raw.endswith(b"\n")
+        if cut:
+            # A line of exactly the bound is not cut: the newline or the stream's end follows.
+            rest = stream.readline(OUTPUT_LINE_MAX)
+            cut = rest not in (b"", b"\n", b"\r\n")
+            while rest and not rest.endswith(b"\n"):
+                rest = stream.readline(OUTPUT_LINE_MAX)
+        line = UNPRINTABLE.sub("?", raw.rstrip(b"\r\n").decode("utf-8", "replace"))
+        _log.info("postgres: %s%s", line, " [cut]" if cut else "")
 
 
 @dataclass(frozen=True)
@@ -57,6 +97,7 @@ class Database:
     state: State = field(default_factory=State, init=False)
     _stop: threading.Event = field(default_factory=threading.Event, init=False)
     _server: subprocess.Popen[bytes] | None = field(default=None, init=False)
+    _output: threading.Thread | None = field(default=None, init=False)
     _refused: str | None = field(default=None, init=False)
 
     def request_stop(self, signum: int = 0, frame: object = None) -> None:
@@ -70,6 +111,7 @@ class Database:
             self._init()
             self._start()
         except (OSError, subprocess.CalledProcessError, TimeoutError, psycopg.Error) as error:
+            self._shut_down()
             _log.error("the database cannot start: %s", error)
             self.state.set("failing", f"cannot start PostgreSQL: {error}")
             self._report(documents)
@@ -85,6 +127,7 @@ class Database:
                 attempted = self.now()
                 applied = passwords if self._apply(passwords) else None
             if self._server is not None and self._server.poll() is not None:
+                self._drain()
                 _log.error("PostgreSQL exited with %s", self._server.returncode)
                 self.state.set("failing", f"PostgreSQL exited with {self._server.returncode}")
                 self._report(current)
@@ -163,10 +206,19 @@ class Database:
             ],
             # Its own process group, so a terminal's interrupt reaches only this process.
             start_new_session=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
         )  # fmt: skip
+        if self._server.stdout is None:
+            raise OSError("PostgreSQL's output pipe is missing")
+        self._output = threading.Thread(
+            target=forward_output, args=(self._server.stdout,), name="postgres-output", daemon=True
+        )
+        self._output.start()
         deadline = self.now() + READY_TIMEOUT_S
         while True:
             if self._server.poll() is not None:
+                self._drain()
                 raise OSError(f"PostgreSQL exited with {self._server.returncode} while starting")
             try:
                 # CREATE DATABASE runs outside a transaction.
@@ -201,13 +253,19 @@ class Database:
         self.reporter.send(documents.generation["status_url"], status)
 
     def _shut_down(self) -> None:
-        """PostgreSQL's fast shutdown: open transactions roll back, and the cluster stops clean."""
-        if self._server is None or self._server.poll() is not None:
-            return
-        os.kill(self._server.pid, signal.SIGINT)
-        try:
-            self._server.wait(STOP_TIMEOUT_S)
-        except subprocess.TimeoutExpired:
-            _log.error("PostgreSQL did not stop within %s s; killing it", STOP_TIMEOUT_S)
-            self._server.kill()
-            self._server.wait()
+        """PostgreSQL's fast shutdown: open transactions roll back, and the cluster stops clean. Its
+        last lines are logged whether it stops now or had stopped already."""
+        if self._server is not None and self._server.poll() is None:
+            os.kill(self._server.pid, signal.SIGINT)
+            try:
+                self._server.wait(STOP_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                _log.error("PostgreSQL did not stop within %s s; killing it", STOP_TIMEOUT_S)
+                self._server.kill()
+                self._server.wait()
+        self._drain()
+
+    def _drain(self) -> None:
+        """Give the output's reader a moment to log PostgreSQL's last lines, once it has exited."""
+        if self._output is not None:
+            self._output.join(READER_JOIN_S)

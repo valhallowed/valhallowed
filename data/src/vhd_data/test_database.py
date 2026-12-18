@@ -470,3 +470,42 @@ def test_a_database_newer_than_the_release_is_refused(running: Running) -> None:
             connection.rollback()
             connection.execute("DELETE FROM schema_migration WHERE version = 99")
             connection.commit()
+
+
+def logged(caplog: pytest.LogCaptureFixture, text: str) -> bool:
+    """Whether a line of PostgreSQL's output with text reaches the log within a few seconds."""
+    for _ in range(100):
+        if any(m.startswith("postgres: ") and text in m for m in caplog.messages):
+            return True
+        threading.Event().wait(0.05)
+    return False
+
+
+def probe(running: Running, user: str) -> None:
+    """Sign in as a user no install has, so PostgreSQL logs a line that names it."""
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(
+            host="127.0.0.1", port=running.port, dbname="vhd", user=user, password="x" * 32, connect_timeout=5
+        )
+
+
+def test_postgresqls_own_output_reaches_the_services_log(running: Running, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="vhd_data.database")
+    probe(running, "vhd_probe_output")
+
+    assert logged(caplog, 'password authentication failed for user "vhd_probe_output"')
+
+
+def test_a_failed_role_statement_logs_no_password(running: Running, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="vhd_data.database")
+    secret = "Qv7Rn2Lx9Tk4Wb6Hc1Yd8Fj3Gm5Sp0Za"
+    # A name PostgreSQL reserves: its CREATE ROLE fails, and carries the password.
+    with running.owner() as connection, pytest.raises(psycopg.Error, match="reserved"):
+        schema.apply(connection, "vhd", {"pg_vhd_check": secret})
+    # PostgreSQL logs an error, with its statement, before it answers the client, and the output is
+    # one pipe in order: once a line written after the answer is logged, the statement would be too.
+    probe(running, "vhd_probe_statement")
+
+    assert logged(caplog, 'for user "vhd_probe_statement"')
+    assert any("reserved" in message for message in caplog.messages)
+    assert not any(secret in message for message in caplog.messages)

@@ -6,18 +6,22 @@ import signal
 import sys
 from pathlib import Path
 
-from vhd_data import database, intake
+from vhd_data import database, filelog, intake
 from vhd_data.documents import Reader
 
 GENERATION = Path("/generation")
 CONTRACTS = Path("/opt/vhd/contracts")
+# The service's own folder of the install's logs volume (docs/architecture.md, Logs).
+LOGS = Path("/logs")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="vhd-data", description="Run one of Valhallowed's data-layer services.")
     parser.add_argument("service", choices=[database.SERVICE, intake.SERVICE])
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format=f"vhd-{args.service} %(levelname)s %(message)s", stream=sys.stdout)
+    log_format = f"vhd-{args.service} %(levelname)s %(message)s"
+    logging.basicConfig(level=logging.INFO, format=log_format, stream=sys.stdout)
+    filelog.attach(LOGS / filelog.LOG_FILE, logging.getLogger(), log_format)
     reader = Reader(args.service, GENERATION, CONTRACTS)
     if args.service == database.SERVICE:
         service = database.Database(paths=database.Paths(), reader=reader)
