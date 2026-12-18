@@ -1,6 +1,7 @@
 # The data layer's services, one container each (G14): the database, with
 # PostgreSQL from the snapshot Debian of images/debian, so its major version
-# follows Debian's; and intake. vhd apply runs each with its name as the command.
+# follows Debian's; intake; and the broker. vhd apply runs each with its name as
+# the command.
 
 FROM vhd-debian AS data-layer
 # Debian's PostgreSQL makes a cluster when it installs; the database service
