@@ -8,6 +8,7 @@ with its password; nothing else does. PostgreSQL's own output is read a line at 
 this process's log, so it reaches the service's log file as well as Docker.
 """
 
+import contextlib
 import logging
 import os
 import re
@@ -53,9 +54,13 @@ def forward_output(stream: IO[bytes]) -> None:
     try:
         _forward(stream)
     except Exception:
-        _log.exception("PostgreSQL's output can no longer be logged; dropping the rest of it")
-        while stream.read(DISCARD_BYTES):
-            pass
+        with contextlib.suppress(Exception):
+            _log.exception("PostgreSQL's output can no longer be logged; dropping the rest of it")
+        # What is there, not a full block: the reader ends as soon as the output does.
+        read = getattr(stream, "read1", stream.read)
+        with contextlib.suppress(OSError, ValueError):
+            while read(DISCARD_BYTES):
+                pass
 
 
 def _forward(stream: IO[bytes]) -> None:
