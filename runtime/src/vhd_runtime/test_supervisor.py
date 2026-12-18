@@ -2422,9 +2422,30 @@ def test_a_stalled_log_file_never_holds_up_the_games_output_reader() -> None:
 
         assert not reader.is_alive()
     finally:
-        release.set()
-        listener.stop()
         supervisor._log.removeHandler(next(h for h in supervisor._log.handlers if isinstance(h, filelog._Queue)))
+        release.set()
+        # The queue may still be full: stop as the process's exit does, which allows for that.
+        filelog._stop(listener)
+
+
+def test_a_reader_that_can_log_no_more_still_reads_the_games_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("no logging")
+
+    monkeypatch.setattr(supervisor._log, "info", broken)
+    monkeypatch.setattr(supervisor._log, "exception", lambda *args, **kwargs: None)
+    stream = io.BytesIO(b"line\n" * 100_000)
+
+    supervisor.forward_output(stream, None)
+
+    assert stream.read() == b""
+
+
+def test_a_c1_control_character_never_reaches_the_log(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    supervisor.forward_output(io.BytesIO(b"before \xc2\x9b2J after\n"), None)
+
+    assert caplog.messages == ["game: before ?2J after"]
 
 
 def test_a_password_is_removed_before_a_byte_that_would_be_replaced_can_split_it(
