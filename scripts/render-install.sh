@@ -31,7 +31,13 @@ if [[ $pin == --pin ]]; then
     sed -i "s| $ref\$| $ref@$digest|" "$out"
   done
   # A line that no longer ends in its ref would be left unpinned without a word.
-  mapfile -t pinned < <("$root/scripts/install-images.sh" "$out")
+  # Listed by a command of its own, so a failure to list stops the script.
+  listed=$("$root/scripts/install-images.sh" "$out")
+  mapfile -t pinned <<< "$listed"
+  if [[ ${#pinned[@]} -ne ${#refs[@]} ]]; then
+    echo "render-install: $out lists ${#pinned[@]} images after pinning, not ${#refs[@]}" >&2
+    exit 1
+  fi
   for ref in "${pinned[@]}"; do
     if [[ ! $ref =~ @sha256:[0-9a-f]{64}$ ]]; then
       echo "render-install: $ref in $out is not pinned by digest" >&2
