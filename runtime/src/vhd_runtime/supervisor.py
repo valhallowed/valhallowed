@@ -856,6 +856,11 @@ class Supervisor:
             self._settle(self._tending, generation)
         self._settle(self._tend(generation), generation)
 
+    def _back_off(self, now: float, generation: Generation) -> None:
+        """Try the backups again after a wait that doubles with each failure, to the interval."""
+        self._next_backup = now + self._retry_s
+        self._retry_s = min(self._retry_s * 2, generation.backups.every_s)
+
     def _settle(self, tending: Future[backups.Tended], generation: Generation) -> None:
         """Take in a finished turn, waiting for one still under way. A turn that raised costs the
         world its backups, never the world itself."""
@@ -863,16 +868,13 @@ class Supervisor:
         now = self.clock.now()
         try:
             tended = tending.result()
-        except OSError as error:
-            self._backup_failed(f"cannot list the world's backups folder: {error.strerror or error}")
-            self._next_backup = now + self._retry_s
-            self._retry_s = min(self._retry_s * 2, generation.backups.every_s)
-            return
         # A backup is never a reason to stop the world.
         except Exception as error:
-            self._backup_failed(f"backups stopped on an unexpected error: {type(error).__name__}: {error}")
-            self._next_backup = now + self._retry_s
-            self._retry_s = min(self._retry_s * 2, generation.backups.every_s)
+            if isinstance(error, OSError):
+                self._backup_failed(f"cannot list the world's backups folder: {error.strerror or error}")
+            else:
+                self._backup_failed(f"backups stopped on an unexpected error: {type(error).__name__}: {error}")
+            self._back_off(now, generation)
             return
         self._starting = False
         self._backup_names = tended.names
@@ -891,8 +893,7 @@ class Supervisor:
         else:
             self._backup_failed(tended.failure)
         if tended.take_failed:
-            self._next_backup = now + self._retry_s
-            self._retry_s = min(self._retry_s * 2, generation.backups.every_s)
+            self._back_off(now, generation)
             return
         self._retry_s = BACKUP_RETRY_S
         # Taken now, the interval governs the next; otherwise look again a little later.
