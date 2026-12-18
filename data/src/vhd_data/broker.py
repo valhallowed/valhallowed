@@ -52,6 +52,8 @@ class Broker:
     now: Callable[[], float] = time.monotonic
     state: State = field(default_factory=State, init=False)
     _documents: Documents | None = field(default=None, init=False)
+    # Why the newest generation was refused, so the refusal is logged once.
+    _refused: str | None = field(default=None, init=False)
     _stop: threading.Event = field(default_factory=threading.Event, init=False)
     # When the broker next tries to sign in while it cannot, and how long it waits then.
     _retry_at: float = field(default=0.0, init=False)
@@ -64,15 +66,24 @@ class Broker:
         """Hold the newest generation and report on it until asked to stop."""
         reported = float("-inf")
         while not self._stop.is_set():
-            self._adopt()
-            documents = self._documents
-            if documents is not None:
-                self._reach(documents)
-                if self.now() - reported >= documents.generation["status_interval_s"]:
-                    self._report(documents)
-                    reported = self.now()
+            reported = self.step(reported)
             self._stop.wait(POLL_S)
         return 0
+
+    def step(self, reported: float) -> float:
+        """One pass: adopt a new generation, reach the database, and report once an interval has
+        passed since reported, checking first that the database still takes the broker. Returns
+        when it last reported."""
+        self._adopt()
+        documents = self._documents
+        if documents is None:
+            return reported
+        due = self.now() - reported >= documents.generation["status_interval_s"]
+        self._reach(documents, recheck=due)
+        if not due:
+            return reported
+        self._report(documents)
+        return self.now()
 
     @property
     def commands(self) -> dict[str, Any] | None:
@@ -86,8 +97,12 @@ class Broker:
         except IncompleteDocuments:
             return
         except InvalidDocuments as error:
-            _log.error("refused this generation: %s", error)
+            # Logged once, until the reason changes: the reader reads a refused generation each pass.
+            if str(error) != self._refused:
+                _log.error("refused this generation: %s", error)
+            self._refused = str(error)
             return
+        self._refused = None
         if documents is None or documents == self._documents:
             return
         before = self._documents
@@ -97,21 +112,27 @@ class Broker:
             self.state.set("starting", "waiting for the database")
             self._retry_at, self._wait = 0.0, RETRY_FIRST_S
 
-    def _reach(self, documents: Documents) -> None:
+    def _reach(self, documents: Documents, recheck: bool = False) -> None:
         """Until the broker signs in, try with a capped backoff: the database may start after it,
-        or create its role only once it applies the broker's password."""
+        or create its role only once it applies the broker's password. Once running, it signs in
+        again only to recheck, and fails on a database it can no longer reach."""
         state, _ = self.state.get()
-        if state == "running" or self.now() < self._retry_at:
+        if (state == "running" and not recheck) or (state != "running" and self.now() < self._retry_at):
             return
         try:
             with self.connect(documents) as connection:
                 connection.execute("SELECT 1")
         except psycopg.Error as error:
-            self.state.set("failing" if state == "failing" else "starting", f"cannot reach the database: {error}")
+            if state == "running":
+                _log.warning("the database no longer takes the broker: %s", error)
+            failing = state in ("running", "failing")
+            self.state.set("failing" if failing else "starting", f"cannot reach the database: {error}")
             self._retry_at, self._wait = self.now() + self._wait, min(self._wait * 2, RETRY_MAX_S)
             return
-        _log.info("signed in to the database")
-        self.state.set("running")
+        if state != "running":
+            _log.info("signed in to the database")
+            self.state.set("running")
+            self._wait = RETRY_FIRST_S
 
     def _report(self, documents: Documents) -> None:
         state, reason = self.state.get()

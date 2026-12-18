@@ -1,4 +1,6 @@
 import json
+import logging
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -6,7 +8,7 @@ import psycopg
 import pytest
 
 from vhd_data.broker import Broker
-from vhd_data.documents import Documents, Reader
+from vhd_data.documents import Reader
 from vhd_data.test_documents import CONTRACTS, DATABASE, PASSWORD, STATUS_URL, write
 
 COMMANDS_OFF = {
@@ -63,13 +65,9 @@ class Setup:
         )
         self.broker.reporter._post = lambda url, body, timeout: self.reports.append(json.loads(body))
 
-    def step(self, seconds: float = 1.0) -> None:
-        """One pass of the broker's loop, then the clock moves on."""
-        self.broker._adopt()
-        documents: Documents | None = self.broker._documents
-        if documents is not None:
-            self.broker._reach(documents)
-            self.broker._report(documents)
+    def step(self, seconds: float = 1.0, due: bool = True) -> None:
+        """One pass of the broker's loop, a report due unless said otherwise, then the clock moves on."""
+        self.broker.step(float("-inf") if due else self.clock)
         self.clock += seconds
 
 
@@ -113,11 +111,11 @@ def test_a_commands_change_is_taken_in_place_without_signing_in_again(setup: Set
     setup.step()
     on = {**COMMANDS_OFF, "enabled": True, "verbs": {"teleport": True}}
     broker_documents(setup.directory, number=2, commands=on)
-    setup.step()
+    setup.step(due=False)
 
     assert setup.broker.commands == on
     assert setup.signed == [PASSWORD]
-    assert setup.reports[-1] == {"contract": 1, "generation": 2, "service": "broker", "state": "running"}
+    assert setup.broker.state.get() == ("running", None)
 
 
 def test_a_new_password_signs_in_again(setup: Setup) -> None:
@@ -137,3 +135,56 @@ def test_a_generation_that_breaks_its_contract_is_refused_and_the_one_held_kept(
 
     assert setup.broker.commands == COMMANDS_OFF
     assert setup.reports[-1]["generation"] == 1
+
+
+def test_a_database_lost_after_running_is_failing_until_it_takes_the_broker_again(setup: Setup) -> None:
+    broker_documents(setup.directory)
+    setup.step()
+    setup.refuse = True
+    setup.step()
+    assert setup.reports[-1]["state"] == "failing"
+    assert setup.reports[-1]["reason"].startswith("cannot reach the database")
+    setup.refuse = False
+    setup.step(5.0)
+    setup.step()
+
+    assert setup.reports[-1]["state"] == "running"
+
+
+def test_a_running_broker_signs_in_again_only_when_a_report_is_due(setup: Setup) -> None:
+    broker_documents(setup.directory)
+    setup.step()
+    for _ in range(3):
+        setup.step(due=False)
+
+    assert setup.signed == [PASSWORD]
+    assert len(setup.reports) == 1
+
+
+def test_the_loop_reports_each_interval_and_ends_once_asked_to_stop(setup: Setup) -> None:
+    broker_documents(setup.directory)
+    reported = setup.broker.step(float("-inf"))
+    setup.clock += 4
+    assert setup.broker.step(reported) == reported
+    setup.clock += 1
+    assert setup.broker.step(reported) == setup.clock
+    assert len(setup.reports) == 2
+
+    thread = threading.Thread(target=setup.broker.run, daemon=True)
+    thread.start()
+    setup.broker.request_stop()
+    thread.join(5)
+    assert not thread.is_alive()
+
+
+def test_a_refused_generation_is_logged_once_until_its_reason_changes(
+    setup: Setup, caplog: pytest.LogCaptureFixture
+) -> None:
+    broker_documents(setup.directory, commands={**COMMANDS_OFF, "expire_after_s": 5})
+    with caplog.at_level(logging.ERROR, logger="vhd_data.broker"):
+        for _ in range(3):
+            setup.step()
+        broker_documents(setup.directory, commands={**COMMANDS_OFF, "world_per_minute": 0})
+        setup.step()
+
+    assert len([r for r in caplog.records if "refused this generation" in r.message]) == 2
