@@ -22,6 +22,9 @@ STREAM_TIMEOUT_S = 1800
 # read at most this long.
 ERROR_LINES = 5
 LINE_MAX = 1 << 16
+# What vhd keeps of a one-off container's standard output: its end, which holds its result, the
+# last line (B13), however much it printed before.
+OUTPUT_KEEP = 1 << 16
 # How long vhd reads a one-off's output once its command has ended: a process the command left may
 # hold its pipes open for as long as it runs.
 READ_AFTER_S = 5
@@ -82,10 +85,10 @@ class Cli:
             raise DockerError(f"docker {' '.join(args)} exited with {result.returncode}")
 
     def run(self, args: list[str], timeout_s: float) -> Ran:
-        """Run a command whatever its exit status, its standard error passed on line by line as
-        printable text: a container's words, which may name a file whose name holds a terminal's
-        escapes. Raises DockerTimeout after timeout_s, having killed the command, and DockerError
-        when its output cannot be read whole."""
+        """Run a command whatever its exit status, the end of its standard output kept, and its
+        standard error passed on line by line as printable text: a container's words, which may
+        name a file whose name holds a terminal's escapes. Raises DockerTimeout after timeout_s,
+        having killed the command, and DockerError when its output cannot be read to its end."""
         err = self._err or sys.stderr
         output: list[str] = []
         errors: deque[str] = deque(maxlen=ERROR_LINES)
@@ -132,7 +135,11 @@ class Cli:
 
 
 def _read(stream: IO[str], keep: Callable[[str], None]) -> None:
-    keep(stream.read())
+    """Read the stream to its end, and keep its last OUTPUT_KEEP characters."""
+    tail = ""
+    while chunk := stream.read(OUTPUT_KEEP):
+        tail = (tail + chunk)[-OUTPUT_KEEP:]
+    keep(tail)
 
 
 def _relay(stream: IO[str], err: TextIO, kept: deque[str]) -> None:

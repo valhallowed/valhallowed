@@ -47,6 +47,14 @@ def test_a_one_off_keeps_only_its_last_error_lines_and_reads_output_that_is_no_t
     assert ran.output == "�\n"
 
 
+@pytest.mark.usefixtures("shell")
+def test_a_one_off_keeps_only_the_end_of_its_output_with_its_last_line_whole() -> None:
+    script = 'head -c 300000 /dev/zero | tr "\\0" x; echo; echo \'{"done": true}\''
+    ran = Cli(io.StringIO()).run(["-c", script], 5)
+    assert len(ran.output) == docker.OUTPUT_KEEP
+    assert ran.output.splitlines()[-1] == '{"done": true}'
+
+
 class ClosedPipe(io.StringIO):
     def write(self, text: str) -> int:
         raise BrokenPipeError(32, "Broken pipe")
