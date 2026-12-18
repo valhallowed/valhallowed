@@ -129,9 +129,15 @@ retag() {
   # Only the registry's "not found" makes a tag new: any other failure to read it is retried, and
   # in the end refuses, since it may hide a version that names another digest.
   errors=$(mktemp)
+  # shellcheck disable=SC2064 # the file's name as it is now
+  trap "rm -f '$errors'; trap - RETURN" RETURN
   for attempt in 1 2 3 4; do
     if found=$(timeout 60 docker buildx imagetools inspect "$name" --format '{{json .Manifest}}' 2>"$errors"); then
       current=$(jq -r '.digest // empty' <<< "$found")
+      if [[ -z $current ]]; then
+        echo "promote: $name answers with no digest" >&2
+        return 1
+      fi
       break
     fi
     if grep -q ": not found\$" "$errors"; then
@@ -139,12 +145,10 @@ retag() {
     fi
     if (( attempt == 4 )); then
       echo "promote: cannot read $name: $(tail -n 1 "$errors")" >&2
-      rm -f "$errors"
       return 1
     fi
     sleep $(( attempt * attempt * 5 + RANDOM % 5 ))
   done
-  rm -f "$errors"
   if [[ $current == "$digest" ]]; then
     return 0
   fi
