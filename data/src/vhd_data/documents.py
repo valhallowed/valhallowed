@@ -46,6 +46,15 @@ def _ecma(pattern: str) -> str:
             in_class = char != "]"
         elif char == "[":
             in_class = True
+            # A ] first in a class, after any ^, is one of its characters, not its end.
+            for literal in "^]":
+                if pattern[at + 1 : at + 2] == literal:
+                    out.append(char)
+                    at += 1
+                    char = literal
+            out.append(char)
+            at += 1
+            continue
         elif char == "$":
             char = r"\Z"
         out.append(char)
