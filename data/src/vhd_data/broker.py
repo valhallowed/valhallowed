@@ -19,22 +19,21 @@ The decisions are vhd_data.rules'; this module is their HTTP and their table.
 """
 
 import contextlib
-import json
 import logging
-import socket
 import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
 
+from vhd_data import web
 from vhd_data.documents import Documents, IncompleteDocuments, InvalidDocuments, Reader
 from vhd_data.rules import Row, Rules, Store
 from vhd_data.status import Reporter, ServiceStatus, State
@@ -47,17 +46,12 @@ RETRY_FIRST_S = 1.0
 RETRY_MAX_S = 30.0
 # A request's body, at most: an issue or an outcome is well under a kilobyte.
 MAX_BODY = 16 * 1024
-TIMEOUT_S = 5
-# Requests handled at once; more are turned away rather than given a thread each.
-MAX_HANDLERS = 16
 # How often a turned-away or unknown sender is logged, with its count since.
 REFUSED_LOGGED_EVERY_S = 60
 # How long a statement may take, and how long after the database is lost the broker answers 503
 # at once rather than signing in again for every request.
 STATEMENT_TIMEOUT_MS = 2000
 DOWN_FOR_S = 5.0
-
-Resolve = Callable[[str], set[str]]
 
 _log = logging.getLogger(__name__)
 
@@ -69,10 +63,6 @@ class Unavailable(Exception):
 class Fault(Exception):
     """The database refused what the broker asked of it: a fault of the broker's, not the database
     being away, so it leaves the broker's state as it is."""
-
-
-def _resolve(name: str) -> set[str]:
-    return {str(info[4][0]) for info in socket.getaddrinfo(name, None, proto=socket.IPPROTO_TCP)}
 
 
 def _connect(documents: Documents) -> psycopg.Connection[Any]:
@@ -88,11 +78,6 @@ def _connect(documents: Documents) -> psycopg.Connection[Any]:
         # A statement that hangs fails rather than holding the broker's lock.
         options=f"-c statement_timeout={STATEMENT_TIMEOUT_MS}",
     )
-
-
-def _sign_in(documents: Documents) -> tuple[object, object]:
-    """What the broker signs in to the database with."""
-    return documents.generation["database"], documents.secrets["password"]
 
 
 _COLUMNS = (
@@ -245,7 +230,7 @@ class Broker:
     reader: Reader
     contracts: Path = Path("/opt/vhd/contracts")
     connect: Callable[[Documents], psycopg.Connection[Any]] = _connect
-    resolve: Resolve = _resolve
+    resolve: web.Resolve = web.resolve
     reporter: Reporter = field(default_factory=Reporter)
     now: Callable[[], float] = time.monotonic
     clock: Callable[[], datetime] = _now
@@ -316,7 +301,7 @@ class Broker:
         documents = self._documents
         if documents is None:
             return HTTPStatus.SERVICE_UNAVAILABLE, {"error": "the broker has no generation yet"}
-        world = self._world_of(sender, documents.generation["worlds"])
+        world = web.world_of(sender, documents.generation["worlds"], self.resolve)
         if world is None:
             self._stranger(sender)
             return HTTPStatus.FORBIDDEN, {"error": "the broker answers only a world's own container"}
@@ -337,17 +322,6 @@ class Broker:
         except Fault as error:
             _log.error("the database refused a %s from %s: %s", path, world, error)
             return HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "the broker failed to keep the request"}
-
-    def _world_of(self, sender: str, worlds: dict[str, str]) -> str | None:
-        """The world whose container has the sender's address. A world the generation no longer
-        runs, or a name Docker's DNS does not know, matches nothing."""
-        for service, world in sorted(worlds.items()):
-            try:
-                if sender in self.resolve(service):
-                    return world
-            except OSError:
-                continue
-        return None
 
     def _stranger(self, sender: str) -> None:
         """Log a request from no world's container, at most once a minute with the count since."""
@@ -389,7 +363,7 @@ class Broker:
         before = self._documents
         self._documents = documents
         _log.info("generation %d: commands %s", documents.number, _switched(documents.generation["commands"]))
-        if before is None or _sign_in(before) != _sign_in(documents):
+        if before is None or web.sign_in(before) != web.sign_in(documents):
             self.ledger.reset()
             self.state.set("starting", "waiting for the database")
             self._retry_at, self._wait = 0.0, RETRY_FIRST_S
@@ -445,67 +419,8 @@ def _switched(commands: dict[str, Any]) -> str:
     )
 
 
-class _Server(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler]) -> None:
-        super().__init__(address, handler)
-        self._slots = threading.BoundedSemaphore(MAX_HANDLERS)
-
-    # Any: typeshed's request type is private to socketserver.
-    def process_request(self, request: Any, client_address: Any) -> None:
-        if not self._slots.acquire(blocking=False):
-            self.shutdown_request(request)
-            return
-        try:
-            super().process_request(request, client_address)
-        except BaseException:
-            self._slots.release()
-            raise
-
-    def process_request_thread(self, request: Any, client_address: Any) -> None:
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            self._slots.release()
-
-    def handle_error(self, request: Any, client_address: Any) -> None:
-        # A sender that hangs up or runs out of time is routine.
-        _log.debug("a request from %s ended early", client_address)
-
-
 def server(broker: Broker, address: tuple[str, int]) -> ThreadingHTTPServer:
-    class Handler(BaseHTTPRequestHandler):
-        timeout = TIMEOUT_S
-
-        def setup(self) -> None:
-            super().setup()
-            # The socket's timeout bounds each read; this bounds the whole request.
-            self._deadline = threading.Timer(TIMEOUT_S, self._expire)
-            self._deadline.start()
-
-        def finish(self) -> None:
-            self._deadline.cancel()
-            super().finish()
-
-        def _expire(self) -> None:
-            try:
-                self.connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-
-        def log_message(self, format: str, *args: object) -> None:
-            _log.debug(format, *args)
-
-        def reply(self, code: int, document: dict[str, Any] | None) -> None:
-            body = b"" if document is None else json.dumps(document).encode()
-            self.send_response(code)
-            if document is not None:
-                self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
+    class Handler(web.Handler):
         def do_GET(self) -> None:
             self.reply(*broker.answer("GET", self.path, self.client_address[0], b""))
 
@@ -524,4 +439,4 @@ def server(broker: Broker, address: tuple[str, int]) -> ThreadingHTTPServer:
                 return
             self.reply(*broker.answer("POST", self.path, self.client_address[0], body))
 
-    return _Server(address, Handler)
+    return web.Server(address, Handler, _log)
