@@ -3,11 +3,12 @@ away requests past a bound rather than giving each a thread, a handler that boun
 time, and how a sender is known as a world's own container."""
 
 import json
+import logging
 import socket
 import threading
 from collections.abc import Callable, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, cast
 
 from vhd_data.documents import Documents
 
@@ -45,10 +46,10 @@ def sign_in(documents: Documents) -> tuple[object, object]:
 class Server(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], log: Any) -> None:
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler], log: logging.Logger) -> None:
         super().__init__(address, handler)
         self._slots = threading.BoundedSemaphore(MAX_HANDLERS)
-        self._log = log
+        self.log = log
 
     # Any: typeshed's request type is private to socketserver.
     def process_request(self, request: Any, client_address: Any) -> None:
@@ -70,7 +71,7 @@ class Server(ThreadingHTTPServer):
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         # A sender that hangs up or runs out of time is routine.
-        self._log.debug("a request from %s ended early", client_address)
+        self.log.debug("a request from %s ended early", client_address)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -95,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def log_message(self, format: str, *args: object) -> None:
-        self.server._log.debug(format, *args)  # type: ignore[attr-defined]
+        cast(Server, self.server).log.debug(format, *args)
 
     def reply(self, code: int, document: Mapping[str, Any] | None) -> None:
         body = b"" if document is None else json.dumps(document).encode()
