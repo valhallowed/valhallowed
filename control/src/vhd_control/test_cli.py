@@ -318,3 +318,42 @@ def test_status_shows_a_restore_its_runtime_is_on_as_under_way() -> None:
     acted = {"id": "a" * 32, "outcome": "restoring"}
     world = {"state": "running", "report": report_with(restore=acted), "restore": KEPT}
     assert status_line(world) == f"Meadowfold: running; restore of backup {BACKUP} asked; restore under way"
+
+
+@pytest.mark.parametrize(
+    ("argv", "which", "lines"),
+    [
+        (["logs", "Meadowfold"], {"world": "Meadowfold"}, 100),
+        (["logs", "intake", "--lines", "5"], {"service": "intake"}, 5),
+        (["logs", "web-map"], {"service": "web-map"}, 100),
+        (["logs", "control-plane"], {"control_plane": True}, 100),
+        (["logs", "intake", "--world"], {"world": "intake"}, 100),
+    ],
+)
+def test_logs_asks_for_the_log_it_names_and_prints_its_lines(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], which: dict[str, Any], lines: int
+) -> None:
+    asked: list[tuple[dict[str, Any], int]] = []
+
+    def logs(path: Path, schemas: Schemas, named: dict[str, Any], count: int) -> list[str]:
+        asked.append((named, count))
+        return ["first", "second"]
+
+    monkeypatch.setattr(layout, "SCHEMAS", REPO)
+    monkeypatch.setattr(client, "logs", logs)
+    out = io.StringIO()
+    assert cli.main(argv, out) == 0
+    assert asked == [(which, lines)]
+    assert out.getvalue() == "first\nsecond\n"
+
+
+def test_a_refused_logs_request_fails_the_command_with_the_reason(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(path: Path, schemas: Schemas, named: dict[str, Any], count: int) -> list[str]:
+        raise client.Refused("the install runs no world Elsewhere")
+
+    monkeypatch.setattr(layout, "SCHEMAS", REPO)
+    monkeypatch.setattr(client, "logs", refuse)
+    assert cli.main(["logs", "Elsewhere"], io.StringIO()) == 1
+    assert "vhd logs: the install runs no world Elsewhere" in capsys.readouterr().err
