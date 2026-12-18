@@ -326,6 +326,7 @@ def test_status_shows_a_restore_its_runtime_is_on_as_under_way() -> None:
         (["logs", "Meadowfold"], {"world": "Meadowfold"}, 100),
         (["logs", "intake", "--lines", "5"], {"service": "intake"}, 5),
         (["logs", "web-map"], {"service": "web-map"}, 100),
+        (["logs", "broker"], {"service": "broker"}, 100),
         (["logs", "control-plane"], {"control_plane": True}, 100),
         (["logs", "intake", "--world"], {"world": "intake"}, 100),
     ],

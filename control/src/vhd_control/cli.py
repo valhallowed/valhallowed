@@ -24,7 +24,7 @@ from vhd_control.transfer import Refused as TransferRefused
 from vhd_control.transfer import Transfer
 
 # vhd logs: the names that are not a world's, and how many lines by default.
-SERVICES = (layout.DATABASE, layout.INTAKE, layout.WEB_MAP)
+SERVICES = layout.SERVICES
 CONTROL_PLANE = layout.CONTROL_PLANE
 LOG_LINES = 100
 

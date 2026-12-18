@@ -453,6 +453,7 @@ def test_vhds_client_reads_a_services_log_and_the_control_planes(logged: Control
 def test_a_child_with_no_log_yet_has_no_lines(logged: Control) -> None:
     assert client.logs(logged.path, SCHEMAS, {"world": "Ashwake"}, 10) == []
     assert client.logs(logged.path, SCHEMAS, {"service": "database"}, 10) == []
+    assert client.logs(logged.path, SCHEMAS, {"service": "broker"}, 10) == []
 
 
 @pytest.mark.parametrize(
@@ -465,7 +466,7 @@ def test_a_child_with_no_log_yet_has_no_lines(logged: Control) -> None:
         "/logs?lines=10",
         "/logs?world=Meadowfold&service=intake&lines=10",
         "/logs?world=Meadowfold&world=Ashwake&lines=10",
-        "/logs?service=broker&lines=10",
+        "/logs?service=chat-relay&lines=10",
         "/logs?control_plane=yes&lines=10",
         "/logs?world=..%2Fintake&lines=10",
         "/logs?world=Meadowfold&lines=10&follow=true",
