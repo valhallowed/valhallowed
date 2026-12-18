@@ -1,12 +1,14 @@
 """B1: this runtime's generation and scoped secrets, validated on every read."""
 
+import functools
 import json
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator, ValidationError, validators
 from referencing import Registry, Resource
 from referencing.exceptions import Unresolvable
 from referencing.jsonschema import DRAFT202012
@@ -199,6 +201,40 @@ _SCHEMA_MAPS = frozenset(
 )
 
 
+def _pattern(checker: Any, pattern: str, instance: object, schema: object) -> Iterator[ValidationError]:
+    """JSON Schema's pattern, with $ meaning the end of the string, as ECMA-262 has it: Python's
+    $ also matches before a final newline, which would let "name\\n" through."""
+    if isinstance(instance, str) and not re.search(_ecma(pattern), instance):
+        yield ValidationError(f"{instance!r} does not match {pattern!r}")
+
+
+@functools.cache
+def _ecma(pattern: str) -> str:
+    """The pattern with each $ outside a class and not escaped written as Python's \\Z."""
+    out: list[str] = []
+    in_class = False
+    at = 0
+    while at < len(pattern):
+        char = pattern[at]
+        if char == "\\":
+            out.append(pattern[at : at + 2])
+            at += 2
+            continue
+        if in_class:
+            in_class = char != "]"
+        elif char == "[":
+            in_class = True
+        elif char == "$":
+            char = r"\Z"
+        out.append(char)
+        at += 1
+    return "".join(out)
+
+
+# The schemas' validator: draft 2020-12, with the pattern above.
+Validator = cast(type[Draft202012Validator], validators.extend(Draft202012Validator, {"pattern": _pattern}))
+
+
 def validator(schema_path: Path) -> Draft202012Validator:
     """A validator for one contract. The control plane's schemas.Schemas does the same; the two
     ship in separate images, so each carries its own. Raises ValueError when a $ref in the
@@ -220,7 +256,7 @@ def validator(schema_path: Path) -> Draft202012Validator:
             raise ValueError(f"{schema_path.name} refers to {reference}, which cannot be found") from error
     # A contract that is no valid schema fails here, not at the first validation.
     Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema, registry=registry)
+    return Validator(schema, registry=registry)
 
 
 def _references(schema: object) -> Iterator[str]:

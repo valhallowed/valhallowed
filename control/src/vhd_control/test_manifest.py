@@ -192,3 +192,10 @@ def test_a_missing_manifest_is_refused(tmp_path: Path) -> None:
 def test_a_backups_path_is_normalized_so_one_folder_has_one_name(tmp_path: Path, path: str) -> None:
     (tmp_path / "manifest.toml").write_text(f'schema = 1\n\n[world.Meadowfold]\n\n[backups]\npath = "{path}"\n')
     assert load(tmp_path, SCHEMAS).backups.path == "backups"
+
+
+def test_a_world_name_ending_in_a_newline_is_refused(tmp_path: Path) -> None:
+    """The schema's $ is the end of the name: Python's would also match before a final newline."""
+    (tmp_path / "manifest.toml").write_text('schema = 1\n\n[world."Meadowfold\\n"]\n')
+    with pytest.raises(InvalidSettings, match="does not match"):
+        load(tmp_path, SCHEMAS)

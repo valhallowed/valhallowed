@@ -36,8 +36,6 @@ from pathlib import Path, PurePosixPath
 from types import FrameType
 from typing import Any, Literal, NoReturn, TextIO
 
-from jsonschema import Draft202012Validator
-
 from vhd_control import layout, manifest
 from vhd_control.apply import LOCKED_DOWN_FLAGS, inspect_host, make_backup_folders, only_run, pull_missing
 from vhd_control.docker import DockerError, DockerTimeout, OneOff
@@ -45,7 +43,7 @@ from vhd_control.manifest import Settings
 from vhd_control.naming import child_id
 from vhd_control.reconcile import Restore
 from vhd_control.render import GAME_RUNTIME_IMAGE, Host, backups_folder
-from vhd_control.schemas import Schemas
+from vhd_control.schemas import Schemas, Validator
 from vhd_control.store import Store
 
 Action = Literal["import", "export"]
@@ -234,12 +232,11 @@ class Transfer:
                 raise
 
     def _fits(self, document: str, at: tuple[str, ...], value: str) -> bool:
-        """Whether value meets the schema at that place in a document the release ships, and is
-        printable: a pattern's $ also matches before a final newline in Python, and no name holds one."""
+        """Whether value meets the schema at that place in a document the release ships."""
         schema: Any = self.schemas.document(document)
         for key in at:
             schema = schema[key]
-        return value.isprintable() and Draft202012Validator(schema).is_valid(value)
+        return Validator(schema).is_valid(value)
 
     def _user(self, host: Host) -> _User:
         """The game runtime image's own user, as the image says, so its Dockerfile alone names the uid.

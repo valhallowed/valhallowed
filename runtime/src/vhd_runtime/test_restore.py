@@ -74,7 +74,8 @@ def test_a_backup_of_another_world_is_refused(place: Place) -> None:
         ("_main.3.ok/../x", "breaks its contract at files/0/name"),
         ("notes.txt", "breaks its contract at files/0/name"),
         ("", "breaks its contract at files/0/name"),
-        ("_main.3.ok\n", "lists a file that is no part of a save"),
+        # The contract's $ is the end of the name, so a final newline breaks it too.
+        ("_main.3.ok\n", "breaks its contract at files/0/name"),
     ],
 )
 def test_a_record_naming_a_file_outside_a_save_is_refused(place: Place, file: str, reason: str) -> None:

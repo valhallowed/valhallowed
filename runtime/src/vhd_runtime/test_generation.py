@@ -201,3 +201,10 @@ def test_refuses_a_mount_of_the_whole_generations_volume(tmp_path: Path) -> None
     (tmp_path / "world-ashwake-1a2b3c").mkdir()
     with pytest.raises(InvalidGeneration, match="other worlds"):
         Reader(tmp_path, CONTRACTS).read()
+
+
+def test_a_world_name_ending_in_a_newline_is_refused(tmp_path: Path) -> None:
+    """The contract's $ is the end of the name: Python's would also match before a final newline."""
+    write(tmp_path, "generation.json", {**MINIMAL, "world": {"name": "Meadowfold\n", "port": 2456}})
+    with pytest.raises(InvalidGeneration, match="does not match"):
+        Reader(tmp_path, CONTRACTS).read()
