@@ -118,6 +118,8 @@ def render(generation: Generation, host: Host) -> dict[str, object]:
     for name, spec in sorted(generation.services.items()):
         mounts: list[dict[str, object]] = [
             {**generations, "target": "/generation", "read_only": True, "volume": {"subpath": name}},
+            # Its own folder of the logs alone, which it alone writes.
+            {**logs, "target": str(layout.LOGS), "volume": {"subpath": name}},
         ]
         service: dict[str, object] = {
             "image": host.images[DATA_LAYER_IMAGE],

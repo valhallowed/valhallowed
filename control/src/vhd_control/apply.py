@@ -173,15 +173,15 @@ class Apply:
                 ) from error
 
     def _make_log_folders(self, host: Host, generation: Generation) -> None:
-        """Create the install's logs volume and make each world's folder in it, before Compose
-        mounts the folder: it cannot mount a subpath that does not exist. One one-off container of
-        the game runtime's image makes them all, as that image's own user, who owns the volume's
-        root because the image's /logs is the user's and a new volume takes it on this first
-        mount, as the data volume takes /data. The folder is readable by anyone, since the control
-        plane runs as the install folder's owner and reads it. The run is made even with no world,
-        so the volume's first mount is always this image's /logs. Safe to repeat. Only worlds'
-        folders are made here: the volume's root belongs to this image's user, and no other
-        image's user can make a folder in it."""
+        """Create the install's logs volume and make each child's folder in it, every world's and
+        every data-layer service's, before Compose mounts the folder: it cannot mount a subpath
+        that does not exist. One one-off container of the game runtime's image makes them all, as
+        that image's own user, who owns the volume's root because the image's /logs is the user's
+        and a new volume takes it on this first mount, as the data volume takes /data. The data
+        layer's images run as the same uid, so each service writes the folder made here for it. A
+        folder is readable by anyone, since the control plane runs as the install folder's owner
+        and reads it. The run is made even with no world, so the volume's first mount is always
+        this image's /logs. Safe to repeat."""
         volume = f"{host.project}_{layout.LOGS_VOLUME}"
         labels = [f"{PROJECT_LABEL}={host.project}", f"{VOLUME_LABEL}={layout.LOGS_VOLUME}"]
         try:
@@ -193,15 +193,15 @@ class Apply:
                     "--volume", f"{volume}:{layout.LOGS}",
                     # The root first, so a run with no world still has an operand.
                     host.images[GAME_RUNTIME_IMAGE], "-p", "-m", "755", str(layout.LOGS),
-                    *(f"{layout.LOGS}/{cid}" for cid in sorted(generation.children)),
+                    *(f"{layout.LOGS}/{name}" for name in sorted([*generation.children, *generation.services])),
                 ]
             )  # fmt: skip
         except DockerError as error:
             raise Refused(
-                f"vhd apply could not make the worlds' log folders ({error}). Nothing was applied. Check that "
+                f"vhd apply could not make the log folders ({error}). Nothing was applied. Check that "
                 f"Docker can run the game runtime image, that the install's {layout.LOGS_VOLUME} volume's root is "
                 "owned by the runtime's user (a volume another container mounted first is not), and that no "
-                "world's folder in it is a file; then run vhd apply again."
+                "folder in it named for a world or a service is a file; then run vhd apply again."
             ) from error
 
     def _make_backup_folders(self, host: Host, generation: Generation) -> None:
