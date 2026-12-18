@@ -133,7 +133,7 @@ retag() {
   trap "rm -f '$errors'; trap - RETURN" RETURN
   for attempt in 1 2 3 4; do
     if found=$(timeout 60 docker buildx imagetools inspect "$name" --format '{{json .Manifest}}' 2>"$errors"); then
-      current=$(jq -r '.digest // empty' <<< "$found")
+      current=$(jq -r '.digest // empty' <<< "$found" || true)
       if [[ -z $current ]]; then
         echo "promote: $name answers with no digest" >&2
         return 1
