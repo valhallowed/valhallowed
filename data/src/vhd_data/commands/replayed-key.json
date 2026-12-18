@@ -1,14 +1,16 @@
 {
   "description": "The plugin runs the command, but its report is lost on the way. The command stays due, so the next poll hands it again, and the plugin, which keeps each key until its command expires, does not run it again: it reports the outcome it reported first, so the audit says the command ran, once.",
+  "settings": {"enabled": true, "world_per_minute": 60, "player_per_minute": 10, "expire_after_s": 60, "verbs": {"teleport": true}},
+  "players": ["Steam_76561190000000541"],
   "start": "2026-12-01T20:50:00Z",
   "messages": [
     {"at_s": 5, "direction": "to-broker", "contract": "broker.issue", "body": {"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000541"}, "verb": "teleport", "player": "Steam_76561190000000541", "args": {"x": 640, "z": -75}}},
-    {"at_s": 5, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "command": {"key": "b16ed7be4cbf959bb4540bf586d2509b", "verb": "teleport", "player": "Steam_76561190000000541", "args": {"x": 640, "z": -75}, "issued_at": "2026-12-01T20:50:05Z", "expires_at": "2026-12-01T20:50:35Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}}},
+    {"at_s": 5, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "command": {"key": "b16ed7be4cbf959bb4540bf586d2509b", "verb": "teleport", "player": "Steam_76561190000000541", "args": {"x": 640, "z": -75}, "issued_at": "2026-12-01T20:50:05Z", "expires_at": "2026-12-01T20:51:05Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}}},
     {"at_s": 8, "direction": "to-broker", "poll": true},
-    {"at_s": 8, "direction": "from-broker", "contract": "broker.commands", "body": {"contract": 1, "commands": [{"key": "b16ed7be4cbf959bb4540bf586d2509b", "verb": "teleport", "player": "Steam_76561190000000541", "args": {"x": 640, "z": -75}, "issued_at": "2026-12-01T20:50:05Z", "expires_at": "2026-12-01T20:50:35Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}]}},
+    {"at_s": 8, "direction": "from-broker", "contract": "broker.commands", "body": {"contract": 1, "commands": [{"key": "b16ed7be4cbf959bb4540bf586d2509b", "verb": "teleport", "player": "Steam_76561190000000541", "args": {"x": 640, "z": -75}, "issued_at": "2026-12-01T20:50:05Z", "expires_at": "2026-12-01T20:51:05Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}]}},
     {"at_s": 9, "direction": "to-broker", "contract": "broker.outcome", "lost": true, "body": {"contract": 1, "key": "b16ed7be4cbf959bb4540bf586d2509b", "outcome": "ran"}},
     {"at_s": 18, "direction": "to-broker", "poll": true},
-    {"at_s": 18, "direction": "from-broker", "contract": "broker.commands", "body": {"contract": 1, "commands": [{"key": "b16ed7be4cbf959bb4540bf586d2509b", "verb": "teleport", "player": "Steam_76561190000000541", "args": {"x": 640, "z": -75}, "issued_at": "2026-12-01T20:50:05Z", "expires_at": "2026-12-01T20:50:35Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}]}},
+    {"at_s": 18, "direction": "from-broker", "contract": "broker.commands", "body": {"contract": 1, "commands": [{"key": "b16ed7be4cbf959bb4540bf586d2509b", "verb": "teleport", "player": "Steam_76561190000000541", "args": {"x": 640, "z": -75}, "issued_at": "2026-12-01T20:50:05Z", "expires_at": "2026-12-01T20:51:05Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}]}},
     {"at_s": 19, "direction": "to-broker", "contract": "broker.outcome", "body": {"contract": 1, "key": "b16ed7be4cbf959bb4540bf586d2509b", "outcome": "ran"}}
   ],
   "audit": [
