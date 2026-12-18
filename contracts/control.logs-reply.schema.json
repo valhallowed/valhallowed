@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Control API logs reply",
+  "description": "I0: what the control API's GET /logs answers with 200: the newest lines of the log contracts/control.logs.schema.json asked for, oldest first, at most as many as it asked for.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "lines"],
+  "properties": {
+    "contract": {
+      "description": "The version of this contract.",
+      "const": 1
+    },
+    "lines": {
+      "description": "The lines, oldest first; none for a log not written yet.",
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "description": "One line of the log, one event, with no newline. A terminal prints it as it is, so no control character but the tab, C1's included, is in it: the control plane replaces each with ?. A line over 8192 characters is cut there, and ends \" [cut]\".",
+        "type": "string",
+        "maxLength": 8198,
+        "pattern": "^[^\\u0000-\\u0008\\u000a-\\u001f\\u007f-\\u009f]*$"
+      }
+    }
+  }
+}
