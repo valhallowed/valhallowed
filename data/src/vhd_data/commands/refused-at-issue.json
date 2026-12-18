@@ -1,5 +1,7 @@
 {
   "description": "Ake's commands, each refused at issue with its reason and the whisper to answer him with: a verb not allow-listed, a verb switched off, a malformed argument, an issuer over its rate, a target player not in the world, and a player's teleport of another player. No command is created, so none has a key and none is handed to the world.",
+  "settings": {"enabled": true, "world_per_minute": 60, "player_per_minute": 3, "expire_after_s": 60, "verbs": {"teleport": false}},
+  "players": ["Steam_76561190000000511", "Steam_76561190000000512"],
   "start": "2026-12-01T20:20:00Z",
   "messages": [
     {"at_s": 5, "direction": "to-broker", "contract": "broker.issue", "body": {"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000511"}, "verb": "whisper", "player": "Steam_76561190000000512", "args": {"text": "Meet me at the stone circle."}}},

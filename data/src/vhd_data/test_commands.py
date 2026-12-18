@@ -48,6 +48,10 @@ class Recorded:
     start: datetime
     messages: list[dict[str, Any]]
     audit: list[dict[str, Any]]
+    # The [commands] settings the session is recorded under, as the broker's generation carries
+    # them, and the players in the world while it runs.
+    settings: dict[str, Any]
+    players: list[str]
 
     def time(self, message: dict[str, Any]) -> datetime:
         return self.start + timedelta(seconds=message["at_s"])
@@ -74,7 +78,16 @@ def recorded_sessions() -> list[Recorded]:
     sessions = []
     for path in sorted(COMMANDS.glob("*.json")):
         material = json.loads(path.read_text())
-        sessions.append(Recorded(path.stem, _time(material["start"]), material["messages"], material["audit"]))
+        sessions.append(
+            Recorded(
+                path.stem,
+                _time(material["start"]),
+                material["messages"],
+                material["audit"],
+                material["settings"],
+                material["players"],
+            )
+        )
     return sessions
 
 
@@ -244,3 +257,39 @@ def test_an_answer_follows_its_request_and_whispers_exactly_for_a_player_issuer(
         refused = message["body"].get("refused")
         if refused is not None:
             assert ("whisper" in refused) == (request["body"]["issuer"]["kind"] == "player")
+
+
+@EACH
+def test_each_session_is_recorded_under_settings_a_broker_can_be_handed(recorded: Recorded) -> None:
+    commands = validator(CONTRACTS / "broker.generation.schema.json")
+    generation = {
+        "contract": 1,
+        "generation": 1,
+        "status_url": "http://control-plane:9457/status",
+        "status_interval_s": 5,
+        "database": {"host": "database", "port": 5432, "name": "vhd", "user": "broker"},
+        "worlds": {},
+        "commands": recorded.settings,
+    }
+    commands.validate(generation)
+    assert recorded.settings["player_per_minute"] <= recorded.settings["world_per_minute"]
+    for _, command in recorded.handed():
+        expiry = _time(command["expires_at"]) - _time(command["issued_at"])
+        assert expiry == timedelta(seconds=recorded.settings["expire_after_s"]), command["key"]
+
+
+@EACH
+def test_every_issuer_and_target_named_is_a_player_of_the_world_or_meant_absent(recorded: Recorded) -> None:
+    assert all(re.fullmatch(PLAYER_ID, player) for player in recorded.players)
+    absent = {
+        m["body"].get("player")
+        for m, answer in zip(recorded.messages, recorded.messages[1:], strict=False)
+        if m.get("contract") == "broker.issue"
+        and answer.get("contract") == "broker.issued"
+        and answer["body"].get("refused", {}).get("reason") == "player-absent"
+    }
+    for message in recorded.messages:
+        if message.get("contract") == "broker.issue" and not message.get("invalid"):
+            assert message["body"]["issuer"]["player"] in recorded.players
+            if "player" in message["body"]:
+                assert (message["body"]["player"] in recorded.players) != (message["body"]["player"] in absent)

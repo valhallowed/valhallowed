@@ -18,8 +18,8 @@ MIGRATIONS = Path(__file__).parent / "migrations"
 _NUMBERED = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
 
 # What each role may do. Intake writes telemetry and reads only what it deduplicates against. The web
-# map reads the live players and nothing else. The broker signs in, and holds no table of its own
-# yet. A role is created only when it is handed a password.
+# map reads the live players and nothing else. The broker writes its command table, and reads who
+# is in each world. A role is created only when it is handed a password.
 GRANTS = {
     "intake": """
         GRANT CONNECT ON DATABASE {database} TO intake;
@@ -36,6 +36,9 @@ GRANTS = {
     """,
     "broker": """
         GRANT CONNECT ON DATABASE {database} TO broker;
+        GRANT USAGE ON SCHEMA public TO broker;
+        GRANT SELECT, INSERT, UPDATE ON command TO broker;
+        GRANT SELECT ON present_player TO broker;
     """,
 }
 

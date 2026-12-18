@@ -536,7 +536,12 @@ markers and journal entries are records, never commands.
   command's row is both its place in its world's queue and its audit: who
   issued it, for which world and which player if any, its verb and
   arguments, its idempotency key, when it was issued, handed over and
-  finished, and its outcome with why. Only the broker writes it. The plugin reports each outcome
+  finished, and its outcome with why. Only the broker writes it, and it
+  keeps every command, so a restart of the broker loses none. For
+  `player-absent` it reads who is in each world from a view of its own,
+  `present_player`, by the live players' rule, platform ids included, which
+  the web map's view never shows. Its status counts the commands issued, run,
+  refused and expired since it started. The plugin reports each outcome
   to the broker, never to the database.
 - **A world takes its commands by polling.** The plugin asks the broker for its
   world's commands each poll interval and reports each outcome; the game
@@ -555,7 +560,15 @@ markers and journal entries are records, never commands.
 - **Commands fail closed.** A verb that is not allow-listed or is switched off,
   a malformed command or argument, an issuer over its rate, a world over its
   budget, and a target player who is not in the world are each refused, and
-  the refusal is audited with why. The broker sets each key; the plugin keeps
+  the refusal is audited with why. The broker checks a request in this order
+  and refuses it for the first check it fails: malformed, player-absent,
+  not-permitted, issuer-rate, not-allowlisted, switched-off, world-budget. A
+  player may issue a teleport or a banner; a whisper is the broker's own
+  reply, which no player issues. An issuer's rate counts every request it made
+  in the trailing minute, in any world, refused ones included, so a flood of
+  refused requests is still a flood; a request whose issuer cannot be read
+  counts toward no rate. A world's budget counts the commands created for it
+  in the trailing minute. The broker sets each key; the plugin keeps
   each key in its own storage, across restarts of its world, until its
   command's `expires_at` plus one poll interval, and runs none twice: a
   command handed again, because its report was lost, gets the outcome

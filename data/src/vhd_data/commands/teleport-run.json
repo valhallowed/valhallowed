@@ -1,11 +1,13 @@
 {
   "description": "Ake asks to teleport to x -1250.5, z 4310. The broker creates the command with its two replies, the world polls and is handed it, the plugin runs it and reports that it ran.",
+  "settings": {"enabled": true, "world_per_minute": 60, "player_per_minute": 10, "expire_after_s": 60, "verbs": {"teleport": true}},
+  "players": ["Steam_76561190000000501"],
   "start": "2026-12-01T20:14:00Z",
   "messages": [
     {"at_s": 5, "direction": "to-broker", "contract": "broker.issue", "body": {"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000501"}, "verb": "teleport", "player": "Steam_76561190000000501", "args": {"x": -1250.5, "z": 4310}}},
-    {"at_s": 5, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "command": {"key": "529c0bb10fc666f74e7808aa5cbde4de", "verb": "teleport", "player": "Steam_76561190000000501", "args": {"x": -1250.5, "z": 4310}, "issued_at": "2026-12-01T20:14:05Z", "expires_at": "2026-12-01T20:14:35Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}}},
+    {"at_s": 5, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "command": {"key": "529c0bb10fc666f74e7808aa5cbde4de", "verb": "teleport", "player": "Steam_76561190000000501", "args": {"x": -1250.5, "z": 4310}, "issued_at": "2026-12-01T20:14:05Z", "expires_at": "2026-12-01T20:15:05Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}}},
     {"at_s": 8, "direction": "to-broker", "poll": true},
-    {"at_s": 8, "direction": "from-broker", "contract": "broker.commands", "body": {"contract": 1, "commands": [{"key": "529c0bb10fc666f74e7808aa5cbde4de", "verb": "teleport", "player": "Steam_76561190000000501", "args": {"x": -1250.5, "z": 4310}, "issued_at": "2026-12-01T20:14:05Z", "expires_at": "2026-12-01T20:14:35Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}]}},
+    {"at_s": 8, "direction": "from-broker", "contract": "broker.commands", "body": {"contract": 1, "commands": [{"key": "529c0bb10fc666f74e7808aa5cbde4de", "verb": "teleport", "player": "Steam_76561190000000501", "args": {"x": -1250.5, "z": 4310}, "issued_at": "2026-12-01T20:14:05Z", "expires_at": "2026-12-01T20:15:05Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}]}},
     {"at_s": 9, "direction": "to-broker", "contract": "broker.outcome", "body": {"contract": 1, "key": "529c0bb10fc666f74e7808aa5cbde4de", "outcome": "ran"}}
   ],
   "audit": [

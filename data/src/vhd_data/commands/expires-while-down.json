@@ -1,9 +1,11 @@
 {
   "description": "The world goes down right after the broker creates the command and returns after its time limit. The broker never hands the command over and records it as expired, which no world reports; the poll finds nothing due.",
+  "settings": {"enabled": true, "world_per_minute": 60, "player_per_minute": 10, "expire_after_s": 60, "verbs": {"teleport": true}},
+  "players": ["Steam_76561190000000551"],
   "start": "2026-12-01T21:00:00Z",
   "messages": [
     {"at_s": 5, "direction": "to-broker", "contract": "broker.issue", "body": {"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000551"}, "verb": "teleport", "player": "Steam_76561190000000551", "args": {"x": -20, "z": 30}}},
-    {"at_s": 5, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "command": {"key": "f0322f164a09fb8c333a5f8f583f4a80", "verb": "teleport", "player": "Steam_76561190000000551", "args": {"x": -20, "z": 30}, "issued_at": "2026-12-01T21:00:05Z", "expires_at": "2026-12-01T21:00:35Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}}},
+    {"at_s": 5, "direction": "from-broker", "contract": "broker.issued", "body": {"contract": 1, "command": {"key": "f0322f164a09fb8c333a5f8f583f4a80", "verb": "teleport", "player": "Steam_76561190000000551", "args": {"x": -20, "z": 30}, "issued_at": "2026-12-01T21:00:05Z", "expires_at": "2026-12-01T21:01:05Z", "reply": {"ran": "Teleported.", "refused": "The teleport did not run."}}}},
     {"at_s": 300, "direction": "to-broker", "poll": true},
     {"at_s": 300, "direction": "from-broker", "contract": "broker.commands", "body": {"contract": 1, "commands": []}}
   ],

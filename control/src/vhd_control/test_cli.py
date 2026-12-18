@@ -106,6 +106,21 @@ def test_status_names_each_world_its_players_and_what_waits() -> None:
                 "report_age_s": 1,
             },
             "database": {"state": "unknown", "pending": {"generation": 5, "waits_for": "vhd apply"}},
+            "broker": {
+                "published": 5,
+                "state": "running",
+                "report": {
+                    "contract": 1,
+                    "generation": 5,
+                    "service": "broker",
+                    "state": "running",
+                    "issued": 7,
+                    "ran": 5,
+                    "refused": 3,
+                    "expired": 1,
+                },
+                "report_age_s": 2,
+            },
         },
     }
     out = io.StringIO()
@@ -115,6 +130,7 @@ def test_status_names_each_world_its_players_and_what_waits() -> None:
         "Ashwake: unknown",
         "Frostmere: running, 1 backup(s) (backups: save 1 lacks _main.1.db2?[2J)",
         "Meadowfold: running, 2 player(s), 2 backup(s), the newest 24m old; generation 5 waits for an empty world",
+        "broker service: running, 7 command(s) issued, 5 ran, 3 refused, 1 expired",
         "database service: unknown; generation 5 waits for vhd apply",
         "intake service: running, 40 event(s) taken, 2 dropped",
     ]

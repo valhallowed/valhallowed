@@ -209,6 +209,11 @@ def show_status(status: dict[str, Any], out: TextIO, now: datetime | None = None
         report = service.get("report", {})
         if "accepted" in report:
             line += f", {report['accepted']} event(s) taken, {report['dropped']} dropped"
+        if "issued" in report:
+            line += (
+                f", {report['issued']} command(s) issued, {report['ran']} ran, {report['refused']} refused, "
+                f"{report['expired']} expired"
+            )
         if "reason" in report:
             line += f" ({printable(report['reason'])})"
         if "pending" in service:
