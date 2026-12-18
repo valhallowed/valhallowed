@@ -8,6 +8,7 @@
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { Adopter, Reader } from "./documents.js";
+import { FileLog, LOG_FILE } from "./filelog.js";
 import { MapRenders, metaValidator } from "./mapexport.js";
 import { readPalette } from "./palette.js";
 import { Players } from "./players.js";
@@ -23,14 +24,19 @@ const PUBLIC = "/opt/vhd/web-map/public";
 const PAGE = "/opt/vhd/web-map/page";
 const LEAFLET = "/opt/vhd/web-map/node_modules/leaflet/dist";
 const DESIGN = "/opt/vhd/design";
+// The web map's own folder of the install's logs volume (docs/architecture.md, Logs).
+const LOGS = "/logs";
 const POLL_MS = 1000;
 // A slow or idle client cannot hold a connection open, and no flood of them exhausts the process.
 const HEADERS_TIMEOUT_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_CONNECTIONS = 256;
 
+const file = new FileLog(join(LOGS, LOG_FILE), `vhd-${SERVICE}`);
+
 function log(line: string): void {
   process.stdout.write(`vhd-${SERVICE} ${line}\n`);
+  file.write(line);
 }
 
 const reader = new Reader(SERVICE, GENERATION, CONTRACTS);
@@ -77,7 +83,10 @@ function stop(): void {
   running = false;
   clearInterval(timer);
   server.close(() => {
-    players.end().finally(() => process.exit(0));
+    players
+      .end()
+      .finally(() => file.close())
+      .finally(() => process.exit(0));
   });
 }
 process.on("SIGTERM", stop);
