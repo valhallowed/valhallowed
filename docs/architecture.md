@@ -555,7 +555,14 @@ markers and journal entries are records, never commands.
 - **Commands fail closed.** A verb that is not allow-listed or is switched off,
   a malformed command or argument, an issuer over its rate, a world over its
   budget, and a target player who is not in the world are each refused, and
-  the refusal is audited with why. The broker sets each key; the plugin keeps
+  the refusal is audited with why. The broker checks a request in this order
+  and refuses it for the first check it fails: malformed, player-absent,
+  not-permitted, issuer-rate, not-allowlisted, switched-off, world-budget. A
+  player may issue a teleport or a banner; a whisper is the broker's own
+  reply, which no player issues. An issuer's rate counts every request it made
+  in the trailing minute, refused ones included, so a flood of refused
+  requests is still a flood; a world's budget counts the commands created for
+  it in the trailing minute. The broker sets each key; the plugin keeps
   each key in its own storage, across restarts of its world, until its
   command's `expires_at` plus one poll interval, and runs none twice: a
   command handed again, because its report was lost, gets the outcome
