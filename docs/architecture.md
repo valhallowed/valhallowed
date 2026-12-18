@@ -227,7 +227,8 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   one service or the control plane and how many of its newest lines, at most
   1000, read back from the end of the file and the one before it; one for a
   child with no log yet answers with none. Each line comes with its control
-  characters replaced and cut at 8192 characters, since a terminal prints it. A log line is one event, and never carries a
+  characters replaced and cut at 8192 characters, since a terminal prints it,
+  and a reply holds at most 4 MiB of lines, leaving out the oldest past that. A log line is one event, and never carries a
   secret. Writing the file is an observation: a child writes it on a thread of
   its own, behind a queue of 10000 lines, so a disk that hangs costs only file
   lines, which the file counts and reports at most once a minute, and never
