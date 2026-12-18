@@ -133,9 +133,13 @@ export function handler(
   worlds: Worlds,
 ): (request: IncomingMessage, response: ServerResponse) => void {
   return (request: IncomingMessage, response: ServerResponse): void => {
-    const path = new URL(request.url ?? "/", "http://web-map").pathname;
     if (request.method !== "GET" && request.method !== "HEAD") {
       answer(response, 405, "text/plain; charset=utf-8", "GET only\n", { Allow: "GET, HEAD" });
+      return;
+    }
+    const path = pathOf(request.url ?? "/");
+    if (path === undefined) {
+      answer(response, 400, "text/plain; charset=utf-8", "not a path\n");
       return;
     }
     if (path === "/build") {
@@ -178,6 +182,16 @@ export function handler(
     }
     answer(response, 200, asset.type, asset.body);
   };
+}
+
+/** The request target's path, or undefined for one no URL holds, such as "//": the parse would
+ * otherwise throw out of the request handler, and take the process with it. */
+function pathOf(target: string): string | undefined {
+  try {
+    return new URL(target, "http://web-map").pathname;
+  } catch {
+    return undefined;
+  }
 }
 
 function answer(
