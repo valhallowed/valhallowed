@@ -134,10 +134,21 @@ export class FileLog {
       this.dropped = 0;
       this.kick();
     }
-    if (await this.flush(waitMs)) {
-      await this.drop();
-    } else {
+    const began = Date.now();
+    const closing = (await this.flush(waitMs)) ? this.drop() : undefined;
+    if (closing === undefined) {
       void this.drop();
+      return;
+    }
+    // The file's own close may hang as its writes can: it gets what is left of the wait.
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, Math.max(0, waitMs - (Date.now() - began)));
+    });
+    try {
+      await Promise.race([closing, late]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -160,9 +171,12 @@ export class FileLog {
 
   private async drain(): Promise<void> {
     while (this.queue.length > 0) {
+      // The count, should the batch carry one: its last line, which a failure puts back.
+      let counted = 0;
       if (this.dropped > 0 && this.now() - this.reportedAt >= DROP_REPORT_MS) {
         this.reportedAt = this.now();
         this.queue.push(this.line(`${this.dropped} log lines dropped`));
+        counted = this.dropped;
         this.dropped = 0;
       }
       const batch = this.queue.splice(0, this.queue.length);
@@ -171,7 +185,8 @@ export class FileLog {
         await this.append(batch, progress);
       } catch (error) {
         // A write that fails part-way may leave its last line cut short in the file.
-        this.dropped += batch.length - progress.written;
+        const lost = batch.length - progress.written;
+        this.dropped += counted > 0 ? lost - 1 + counted : lost;
         this.retryAt = this.now() + RETRY_MS;
         await this.drop();
         if (!this.warnedWrite) {

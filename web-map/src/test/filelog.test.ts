@@ -236,3 +236,41 @@ test("a close counts the lines dropped since the last count, and takes no line a
   const texts = lines.map((line) => line.replace(/^\S+ \S+ vhd-web-map /, ""));
   assert.deepEqual(texts, ["first", "second", "1 log lines dropped"]);
 });
+
+test("a file whose writes are done but whose close hangs holds up a stop no longer than its wait", async () => {
+  const closing: Files = {
+    async open() {
+      return { size: 0, async write() {}, close: () => new Promise<void>(() => undefined) };
+    },
+    async rename() {},
+  };
+  const log = new FileLog("child.log", "vhd-web-map", () => undefined, closing);
+  log.write("written");
+
+  const began = Date.now();
+  await log.close(50);
+  assert.ok(Date.now() - began < 1000);
+});
+
+test("a count whose batch fails is kept, and given with the next", async () => {
+  const disk = memory();
+  let now = 0;
+  const log = new FileLog("child.log", "vhd-web-map", () => undefined, disk, 1 << 20, 1, () => now);
+
+  // Three lines with a queue of one: the third is dropped, and counted.
+  log.write("first");
+  log.write("second");
+  log.write("dropped");
+  await log.flush();
+  // The count rides the next batch, which fails: the count and that batch's line are both lost lines.
+  now = DROP_REPORT_MS;
+  disk.failWrites = 1;
+  log.write("lost");
+  await log.flush();
+  now += Math.max(RETRY_MS, DROP_REPORT_MS);
+  log.write("written");
+  await log.close();
+
+  const texts = (disk.text.get("child.log") ?? "").trimEnd().split("\n").map((line) => line.replace(/^\S+ \S+ vhd-web-map /, ""));
+  assert.deepEqual(texts, ["first", "second", "written", "2 log lines dropped"]);
+});
