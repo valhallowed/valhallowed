@@ -70,8 +70,8 @@ def test_database_secrets_without_the_web_map_password_are_refused(tmp_path: Pat
     write(
         tmp_path,
         {"status_url": STATUS_URL, "status_interval_s": 1},
-        {"passwords": {"intake": PASSWORD}},
-        secrets_contract=2,
+        {"passwords": {"intake": PASSWORD, "broker": PASSWORD}},
+        secrets_contract=3,
     )
     with pytest.raises(InvalidDocuments, match="'web_map' is a required property"):
         Reader("database", tmp_path, CONTRACTS).read()
@@ -81,9 +81,9 @@ def test_database_secrets_of_the_first_contract_are_refused(tmp_path: Path) -> N
     write(
         tmp_path,
         {"status_url": STATUS_URL, "status_interval_s": 1},
-        {"passwords": {"intake": PASSWORD, "web_map": PASSWORD}},
+        {"passwords": {"intake": PASSWORD, "web_map": PASSWORD, "broker": PASSWORD}},
     )
-    with pytest.raises(InvalidDocuments, match="breaks const 2"):
+    with pytest.raises(InvalidDocuments, match="breaks const 3"):
         Reader("database", tmp_path, CONTRACTS).read()
 
 

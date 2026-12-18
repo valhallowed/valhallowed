@@ -34,6 +34,7 @@ AT = "2026-11-03T18:04:58Z"
 WEB_MAP_PASSWORD = "Zk3Qp8Vr1Lx6Tn2Wc9Hb4Yd7Fj0GmSaX"
 NEW_INTAKE_PASSWORD = "N3wPassw0rdN3wPassw0rdN3wPassw0r"
 NEW_WEB_MAP_PASSWORD = "Mw5Ds2Kc8Rn1Bx7Tq4Lv9Hj3Fy6GpZaE"
+BROKER_PASSWORD = "Bq4Xn7Ws2Kd9Lm5Rt8Vy1Hc6Fj3GpZaE"
 
 
 def _free_port() -> int:
@@ -80,8 +81,8 @@ class Running:
 
 def database_documents(directory: Path, number: int, intake: str = PASSWORD, web_map: str = WEB_MAP_PASSWORD) -> None:
     generation = {"status_url": STATUS_URL, "status_interval_s": 1}
-    passwords = {"intake": intake, "web_map": web_map}
-    write(directory, generation, {"passwords": passwords}, number, secrets_contract=2)
+    passwords = {"intake": intake, "web_map": web_map, "broker": BROKER_PASSWORD}
+    write(directory, generation, {"passwords": passwords}, number, secrets_contract=3)
 
 
 @pytest.fixture(scope="module")
@@ -175,6 +176,16 @@ def test_intake_may_write_telemetry_and_nothing_more(running: Running) -> None:
             "CREATE TABLE intruder (id int)",
             "DROP TABLE presence",
         ):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), connection.transaction():
+                connection.execute(statement)
+
+
+def test_the_broker_signs_in_as_its_own_role_and_may_touch_no_table(running: Running) -> None:
+    with psycopg.connect(
+        host="127.0.0.1", port=running.port, dbname="vhd", user="broker", password=BROKER_PASSWORD, connect_timeout=5
+    ) as connection:
+        assert connection.execute("SELECT 1").fetchone() == (1,)
+        for statement in ("SELECT * FROM position", "SELECT * FROM live_player", "CREATE TABLE intruder (id int)"):
             with pytest.raises(psycopg.errors.InsufficientPrivilege), connection.transaction():
                 connection.execute(statement)
 
