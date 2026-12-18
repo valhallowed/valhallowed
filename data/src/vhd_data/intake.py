@@ -147,6 +147,17 @@ class Telemetry:
                 )
 
 
+def _storable(event: Mapping[str, Any]) -> bool:
+    """Whether the database can take an event its kind allows: B2's time pattern takes a month
+    13, and its text a lone surrogate, which no datetime or UTF-8 holds."""
+    try:
+        _time(event["at"])
+        json.dumps(event, ensure_ascii=False).encode()
+    except ValueError:  # UnicodeEncodeError among them
+        return False
+    return True
+
+
 def _time(text: str) -> datetime:
     """A contract time, which always ends in Z, as an aware datetime."""
     return datetime.fromisoformat(text).astimezone(UTC)
@@ -173,6 +184,7 @@ class Intake:
     # When intake next tries to reach the database while it cannot, and how long it waits then.
     _retry_at: float = field(default=0.0, init=False)
     _wait: float = field(default=RETRY_FIRST_S, init=False)
+    _refused: str | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         # The envelope whole, then each event on its own, so one bad event drops only itself.
@@ -234,7 +246,7 @@ class Intake:
         world = self._world_of(sender, documents.generation["worlds"])
         if world is None:
             return HTTPStatus.FORBIDDEN, {"error": "intake takes telemetry only from a world's own container"}
-        events = [e for e in batch["events"] if problem(self._event, e) is None]
+        events = [e for e in batch["events"] if problem(self._event, e) is None and _storable(e)]
         dropped = len(batch["events"]) - len(events)
         try:
             telemetry.take(world, batch["session"], events)
@@ -273,8 +285,12 @@ class Intake:
         except IncompleteDocuments:
             return
         except InvalidDocuments as error:
-            _log.error("refused this generation: %s", error)
+            # Logged once, until the reason changes: the reader reads a refused generation each pass.
+            if str(error) != self._refused:
+                _log.error("refused this generation: %s", error)
+            self._refused = str(error)
             return
+        self._refused = None
         if documents is None or documents == self._documents:
             return
         before = self._documents

@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import Mapping
 from http import HTTPStatus
 from pathlib import Path
@@ -83,6 +84,36 @@ def test_a_bad_event_is_dropped_and_counted_while_the_rest_are_taken(intake: tup
     assert taker.take("192.0.2.5", batch(POSITION, bad)) == (HTTPStatus.ACCEPTED, {"accepted": 1, "dropped": 1})
     assert telemetry.taken[0][2] == [POSITION]
     assert taker.counts == (1, 1)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {**POSITION, "at": "2026-13-45T99:99:99Z"},
+        {"kind": "player.join", "at": AT, "player": {"id": "Steam_1", "name": "Asa\ud800"}},
+    ],
+)
+def test_an_event_the_database_cannot_take_is_dropped_and_counted(
+    intake: tuple[Intake, FakeTelemetry], bad: Mapping[str, object]
+) -> None:
+    """Its kind allows it, but no datetime or UTF-8 holds it: the rest of the batch is still taken."""
+    taker, telemetry = intake
+    assert taker.take("192.0.2.5", batch(POSITION, bad)) == (HTTPStatus.ACCEPTED, {"accepted": 1, "dropped": 1})
+    assert telemetry.taken[0][2] == [POSITION]
+
+
+def test_a_refused_generation_is_logged_once_until_its_reason_changes(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    taker = Intake(reader=Reader("intake", tmp_path, CONTRACTS), contracts=CONTRACTS)
+    with caplog.at_level(logging.ERROR, logger="vhd_data.intake"):
+        intake_documents(tmp_path, {}, password="short-but-secret")
+        for _ in range(3):
+            taker._adopt()
+        intake_documents(tmp_path, {"not a container": "Meadowfold"})
+        taker._adopt()
+
+    assert len([r for r in caplog.records if "refused this generation" in r.getMessage()]) == 2
 
 
 def test_a_malformed_envelope_is_refused(intake: tuple[Intake, FakeTelemetry]) -> None:
