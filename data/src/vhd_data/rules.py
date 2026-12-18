@@ -71,9 +71,11 @@ def parse(body: bytes) -> object:
 
     try:
         document = json.loads(body.decode("utf-8"), parse_constant=refuse, parse_float=finite)
+        _clean(document)
     except (UnicodeDecodeError, ValueError) as error:
         raise Malformed(str(error)) from None
-    _clean(document)
+    except RecursionError:
+        raise Malformed("nested too deeply") from None
     return document
 
 

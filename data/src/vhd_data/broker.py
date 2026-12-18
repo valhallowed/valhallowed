@@ -115,10 +115,12 @@ class Ledger:
         self._down_until = float("-inf")
 
     def reset(self) -> None:
+        """Sign in afresh at the next statement, as after new database settings or a new password."""
         with self._lock:
             if self._connection is not None:
                 self._connection.close()
             self._connection = None
+            self._down_until = float("-inf")
 
     def _run(self, statement: str, args: Sequence[object] = (), read: bool = False) -> list[tuple[Any, ...]]:
         """Run one statement. A read is tried once more on a new connection when the one held was

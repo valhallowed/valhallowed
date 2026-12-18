@@ -279,6 +279,7 @@ def test_commands_switched_off_refuse_every_verb_with_their_own_whisper() -> Non
         b'{"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000701"}, "verb": "banner",'
         b' "args": {"text": "lone \\ud800 half"}}',
         b"",
+        b"[" * 16000,
     ],
 )
 def test_a_number_too_large_a_nul_a_lone_surrogate_or_nothing_is_malformed_and_audited(body: bytes) -> None:
