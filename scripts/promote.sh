@@ -125,9 +125,26 @@ done
 # failure is retried with backoff; a version tag already on another digest is
 # refused, since a version names one set of images for good.
 retag() {
-  local name=$1 digest=$2 movable=$3 current attempt
-  current=$(timeout 60 docker buildx imagetools inspect "$name" --format '{{json .Manifest}}' 2>/dev/null \
-    | jq -r '.digest // empty' || true)
+  local name=$1 digest=$2 movable=$3 current='' found errors attempt
+  # Only the registry's "not found" makes a tag new: any other failure to read it is retried, and
+  # in the end refuses, since it may hide a version that names another digest.
+  errors=$(mktemp)
+  for attempt in 1 2 3 4; do
+    if found=$(timeout 60 docker buildx imagetools inspect "$name" --format '{{json .Manifest}}' 2>"$errors"); then
+      current=$(jq -r '.digest // empty' <<< "$found")
+      break
+    fi
+    if grep -q ": not found\$" "$errors"; then
+      break
+    fi
+    if (( attempt == 4 )); then
+      echo "promote: cannot read $name: $(tail -n 1 "$errors")" >&2
+      rm -f "$errors"
+      return 1
+    fi
+    sleep $(( attempt * attempt * 5 + RANDOM % 5 ))
+  done
+  rm -f "$errors"
   if [[ $current == "$digest" ]]; then
     return 0
   fi
