@@ -19,7 +19,7 @@ from typing import Any, Protocol
 
 from jsonschema import Draft202012Validator
 
-from vhd_data.documents import problem, validator
+from vhd_data.documents import Validator, problem, validator
 
 ISSUE_SCHEMA = "broker.issue.schema.json"
 OUTCOME_SCHEMA = "broker.outcome.schema.json"
@@ -325,4 +325,4 @@ def _detail(text: str) -> str:
     return (line or "malformed")[:DETAIL_MAX]
 
 
-_PLAYER_ID = Draft202012Validator({"type": "string", "pattern": "^Steam_[0-9]{17}$"})
+_PLAYER_ID = Validator({"type": "string", "pattern": "^Steam_[0-9]{17}$"})
