@@ -290,6 +290,7 @@ class Supervisor:
     _stop: bool = field(default=False, init=False)
     _problem: str | None = field(default=None, init=False)
     _remembered: int | None = field(default=None, init=False)
+    _remember_failing: bool = field(default=False, init=False)
     # The newest write of the world status file, and when the supervisor first saw it.
     _world_stamp: tuple[int, int] | None = field(default=None, init=False)
     _world_seen: float = field(default=0.0, init=False)
@@ -535,7 +536,7 @@ class Supervisor:
             if state in (State.LOADING, State.UNVERIFIED) and fresh is not None:
                 state, reason = self._on_report(process, generation.world, fresh.objects, save_existed)
             if state is State.RUNNING and fresh is not None:
-                self._remember_objects(generation.world, fresh.objects)
+                self._observe_objects(generation.world, fresh.objects)
             elif state is State.LOADING and self.clock.now() - launched > LOAD_TIMEOUT_S:
                 state, reason = self._on_load_timeout(process, generation.world, save_existed)
             judging = self._judging
@@ -770,6 +771,19 @@ class Supervisor:
             return None
         objects = record.get("objects") if isinstance(record, dict) and record.get("world") == world else None
         return objects if isinstance(objects, int) and objects >= 0 else None
+
+    def _observe_objects(self, world: str, objects: int) -> None:
+        """A running world's count, recorded as an observation: a data volume that cannot take it
+        leaves the world running, keeps the older count, which only makes the next load's check
+        stricter, and the next report tries again. A restore's own records fail it instead."""
+        try:
+            self._remember_objects(world, objects)
+        except OSError as error:
+            if not self._remember_failing:
+                _log.error("cannot record the world's object count in the data volume: %s", error.strerror or error)
+            self._remember_failing = True
+            return
+        self._remember_failing = False
 
     def _remember_objects(self, world: str, objects: int) -> None:
         if objects == self._remembered:
