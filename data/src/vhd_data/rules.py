@@ -319,8 +319,9 @@ def _text(value: object) -> str | None:
 
 
 def _detail(text: str) -> str:
-    """A detail as B3 takes one: printable, cut to its length."""
-    line = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    """A detail as B3 takes one: printable, no angle brackets, cut to its length. A validator's
+    message can quote the contract's own pattern, which names them."""
+    line = " ".join("".join(c if c.isprintable() and c not in "<>" else " " for c in text).split())
     return (line or "malformed")[:DETAIL_MAX]
 
 

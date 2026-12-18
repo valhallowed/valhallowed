@@ -10,9 +10,13 @@ from typing import Any
 
 import pytest
 
+from vhd_data.documents import validator
 from vhd_data.rules import Row, Rules, Store, parse
 from vhd_data.test_commands import EACH, RECORDED, Recorded
 from vhd_data.test_documents import CONTRACTS
+
+# Every answer the broker gives a request is held to the contract it answers with.
+ISSUED = validator(CONTRACTS / "broker.issued.schema.json")
 
 
 class Memory:
@@ -110,9 +114,10 @@ def replay(
                 made[place] = Row(world, "refused", now, reason=given["refused"]["reason"])
             assert answer is not None and answer["contract"] == "broker.issued"
             expected = json.loads(json.dumps(answer["body"]))
+            ISSUED.validate(given)
             if expected.get("refused", {}).get("reason") == "malformed":
-                # The detail names what broke the contract in the validator's words.
-                assert given["refused"]["detail"]
+                # The detail names what broke the contract in the validator's words, which the
+                # recording cannot know.
                 given["refused"]["detail"] = expected["refused"]["detail"]
             assert same(expected, given, keys), (place, given)
         elif message["contract"] == "broker.outcome":
@@ -220,6 +225,17 @@ def test_two_players_share_one_world_budget() -> None:
         ),
         (b"not json", False),
         (b'{"contract": 1, "verb": "banner", "args": {"text": "Hi."}}', False),
+        # The validator's message quotes the text rule's pattern, and the key, both with < and >.
+        (
+            b'{"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000701"}, "verb": "banner",'
+            b' "args": {"text": "<b>Hi.</b>"}}',
+            True,
+        ),
+        (
+            b'{"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000701"}, "verb": "teleport",'
+            b' "player": "Steam_76561190000000701", "args": {"x": 1, "z": 1}, "<x>": 1}',
+            True,
+        ),
     ],
 )
 def test_a_malformed_request_is_audited_and_whispered_only_to_a_player_issuer(body: bytes, whispered: bool) -> None:
@@ -236,6 +252,7 @@ def test_a_malformed_request_is_audited_and_whispered_only_to_a_player_issuer(bo
 
     answer = rules.issue(WORLD, body, settings, datetime(2026, 12, 1, tzinfo=UTC))
 
+    ISSUED.validate(answer)
     assert answer["refused"]["reason"] == "malformed"
     assert ("whisper" in answer["refused"]) == whispered
     (row,) = memory.rows
