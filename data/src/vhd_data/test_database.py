@@ -470,3 +470,21 @@ def test_a_database_newer_than_the_release_is_refused(running: Running) -> None:
             connection.rollback()
             connection.execute("DELETE FROM schema_migration WHERE version = 99")
             connection.commit()
+
+
+def logged(caplog: pytest.LogCaptureFixture, text: str) -> bool:
+    """Whether a line of PostgreSQL's output with text reaches the log within a few seconds."""
+    for _ in range(100):
+        if any(m.startswith("postgres: ") and text in m for m in caplog.messages):
+            return True
+        threading.Event().wait(0.05)
+    return False
+
+
+def test_postgresqls_own_output_reaches_the_services_log(running: Running, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="vhd_data.database")
+    with pytest.raises(Unavailable):
+        running.intake("y" * 32).check()
+
+    assert logged(caplog, 'password authentication failed for user "intake"')
+
