@@ -10,7 +10,8 @@ and dropped, and the plugin never waits for a retry.
 
 | Batch | Answer |
 |---|---|
-| valid | 202 {accepted, dropped}; an event that breaks its kind is dropped and counted |
+| valid | 202 {accepted, dropped}; an event that breaks its kind, or that no datetime or UTF-8 |
+| | holds, is dropped and counted |
 | malformed envelope | 400 |
 | not from a world's container | 403 |
 | its session already belongs to another world | 409 |

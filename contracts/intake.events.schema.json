@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Telemetry batch",
-  "description": "B2: a batch of telemetry the plugin posts to intake's POST /events. Intake knows the sending world by the batch's source address, so the batch never names it. Intake checks the envelope whole, then each event on its own: a malformed envelope is refused, and an event that breaks its kind is dropped and counted while the rest are taken (fail soft).",
+  "description": "B2: a batch of telemetry the plugin posts to intake's POST /events. Intake knows the sending world by the batch's source address, so the batch never names it. Intake checks the envelope whole, then each event on its own: a malformed envelope is refused, and an event that breaks its kind, or whose time or text the database cannot hold (a month 13, a lone surrogate), is dropped and counted while the rest are taken (fail soft).",
   "allOf": [
     { "$ref": "#/$defs/envelope" },
     { "properties": { "events": { "items": { "$ref": "#/$defs/event" } } } }
