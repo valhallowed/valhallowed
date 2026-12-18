@@ -6,8 +6,9 @@
 # fail unless Dependabot's docker updates watch every images/ directory with a
 # Dockerfile, unless each image's NOTICE names the versions its Dockerfile pins
 # as ARGs, and each source it links at a tag (tree/v<version>) is of a version
-# its Dockerfile pins and its entry names, and unless the checks run the Python
-# minor version the images install.
+# its Dockerfile pins and its entry names, unless the checks run the Python
+# minor version the images install, and unless every child's image runs as the
+# game runtime's user id.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
@@ -72,4 +73,22 @@ if [[ -z $checks || $shipped != "$checks" ]]; then
   echo "check-images: the checks run Python ${checks:-none}; the images install ${shipped//$'\n'/, }" >&2
   exit 1
 fi
-echo "check-images: CI builds exactly the images the install lists, Dependabot watches every Dockerfile, every NOTICE names its pinned versions and links only their tags, and the checks run the images' Python"
+# vhd apply makes every child's log folder as the game runtime's user, so each
+# child's image must run as that user id to write its own (docs/architecture.md
+# § Logs): the user each creates, and the last USER line names.
+runtime_uid=
+for image in game-runtime data-layer web-map; do
+  dockerfile=images/$image/Dockerfile
+  uid=$(sed -n 's/.*useradd .*--uid \([0-9][0-9]*\) .* vhd \\$/\1/p' "$dockerfile")
+  user=$(sed -n 's/^USER //p' "$dockerfile" | tail -n1)
+  if [[ -z $uid || $uid == *$'\n'* || $user != vhd ]]; then
+    echo "check-images: $dockerfile does not run as its one user vhd, created with a --uid" >&2
+    exit 1
+  fi
+  runtime_uid=${runtime_uid:-$uid}
+  if [[ $uid != "$runtime_uid" ]]; then
+    echo "check-images: $dockerfile runs as uid $uid, not the game runtime's $runtime_uid" >&2
+    exit 1
+  fi
+done
+echo "check-images: CI builds exactly the images the install lists, Dependabot watches every Dockerfile, every NOTICE names its pinned versions and links only their tags, the checks run the images' Python, and every child's image runs as the game runtime's user id"
