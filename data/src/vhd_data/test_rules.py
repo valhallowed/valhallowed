@@ -267,3 +267,33 @@ def test_commands_switched_off_refuse_every_verb_with_their_own_whisper() -> Non
         "detail": "in-game commands are switched off",
         "whisper": "Commands are switched off on this server.",
     }
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000701"}, "verb": "teleport",'
+        b' "player": "Steam_76561190000000701", "args": {"x": 1e999, "z": 1}}',
+        b'{"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000701"}, "verb": "tele\\u0000port",'
+        b' "args": {}}',
+        b'{"contract": 1, "issuer": {"kind": "player", "player": "Steam_76561190000000701"}, "verb": "banner",'
+        b' "args": {"text": "lone \\ud800 half"}}',
+        b"",
+    ],
+)
+def test_a_number_too_large_a_nul_a_lone_surrogate_or_nothing_is_malformed_and_audited(body: bytes) -> None:
+    memory = Memory({WORLD: {"Steam_76561190000000701"}})
+    rules = Rules(memory, CONTRACTS)
+    settings = {
+        "enabled": True,
+        "world_per_minute": 60,
+        "player_per_minute": 10,
+        "expire_after_s": 60,
+        "verbs": {"teleport": True},
+    }
+
+    answer = rules.issue(WORLD, body, settings, datetime(2026, 12, 1, tzinfo=UTC))
+
+    assert answer["refused"]["reason"] == "malformed"
+    (row,) = memory.rows
+    assert (row.state, row.reason, row.args, row.verb) == ("refused", "malformed", None, None)

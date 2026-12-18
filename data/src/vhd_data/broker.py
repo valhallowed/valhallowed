@@ -51,6 +51,10 @@ TIMEOUT_S = 5
 MAX_HANDLERS = 16
 # How often a turned-away or unknown sender is logged, with its count since.
 REFUSED_LOGGED_EVERY_S = 60
+# How long a statement may take, and how long after the database is lost the broker answers 503
+# at once rather than signing in again for every request.
+STATEMENT_TIMEOUT_MS = 2000
+DOWN_FOR_S = 5.0
 
 Resolve = Callable[[str], set[str]]
 
@@ -59,6 +63,11 @@ _log = logging.getLogger(__name__)
 
 class Unavailable(Exception):
     """The database cannot take the request now."""
+
+
+class Fault(Exception):
+    """The database refused what the broker asked of it: a fault of the broker's, not the database
+    being away, so it leaves the broker's state as it is."""
 
 
 def _resolve(name: str) -> set[str]:
@@ -75,6 +84,8 @@ def _connect(documents: Documents) -> psycopg.Connection[Any]:
         password=documents.secrets["password"],
         connect_timeout=5,
         autocommit=True,
+        # A statement that hangs fails rather than holding the broker's lock.
+        options=f"-c statement_timeout={STATEMENT_TIMEOUT_MS}",
     )
 
 
@@ -93,10 +104,15 @@ class Ledger:
     """The command table (data/src/vhd_data/migrations/003_command.sql), as the rules' store. One
     connection, held under a lock, signed in again after the database drops it."""
 
-    def __init__(self, connect: Callable[[], psycopg.Connection[Any]]) -> None:
+    def __init__(
+        self, connect: Callable[[], psycopg.Connection[Any]], now: Callable[[], float] = time.monotonic
+    ) -> None:
         self._connect = connect
+        self._now = now
         self._connection: psycopg.Connection[Any] | None = None
         self._lock = threading.Lock()
+        # Until when the database counts as lost, so requests fail at once.
+        self._down_until = float("-inf")
 
     def reset(self) -> None:
         with self._lock:
@@ -104,18 +120,27 @@ class Ledger:
                 self._connection.close()
             self._connection = None
 
-    def _run(self, statement: str, args: Sequence[object] = ()) -> list[tuple[Any, ...]]:
+    def _run(self, statement: str, args: Sequence[object] = (), read: bool = False) -> list[tuple[Any, ...]]:
+        """Run one statement. A read is tried once more on a new connection when the one held was
+        lost, as after a database restart; a write is not, since it may have been made."""
         with self._lock:
-            try:
-                if self._connection is None or self._connection.closed:
-                    self._connection = self._connect()
-                cursor = self._connection.execute(statement.encode(), args)
-                return list(cursor.fetchall()) if cursor.description is not None else [(cursor.rowcount,)]
-            except psycopg.Error as error:
-                lost = isinstance(error, psycopg.OperationalError)
-                if self._connection is not None and (self._connection.closed or lost):
+            if self._now() < self._down_until:
+                raise Unavailable("the database was lost a moment ago")
+            for attempt in (1, 2):
+                try:
+                    if self._connection is None or self._connection.closed:
+                        self._connection = self._connect()
+                    cursor = self._connection.execute(statement.encode(), args)
+                    return list(cursor.fetchall()) if cursor.description is not None else [(cursor.rowcount,)]
+                except (psycopg.OperationalError, psycopg.InterfaceError) as error:
                     self._connection = None
-                raise Unavailable(str(error)) from error
+                    if read and attempt == 1:
+                        continue
+                    self._down_until = self._now() + DOWN_FOR_S
+                    raise Unavailable(str(error)) from error
+                except psycopg.Error as error:
+                    raise Fault(str(error)) from error
+            raise Unavailable("unreachable")
 
     def add(self, row: Row) -> None:
         self._run(
@@ -142,18 +167,24 @@ class Ledger:
 
     def requests_since(self, issuer_player: str, since: datetime) -> int:
         rows = self._run(
-            "SELECT count(*) FROM command WHERE issuer_player = %s AND issued_at > %s", (issuer_player, since)
+            "SELECT count(*) FROM command WHERE issuer_player = %s AND issued_at > %s",
+            (issuer_player, since),
+            read=True,
         )
         return int(rows[0][0])
 
     def created_since(self, world: str, since: datetime) -> int:
         rows = self._run(
-            "SELECT count(*) FROM command WHERE world = %s AND key IS NOT NULL AND issued_at > %s", (world, since)
+            "SELECT count(*) FROM command WHERE world = %s AND key IS NOT NULL AND issued_at > %s",
+            (world, since),
+            read=True,
         )
         return int(rows[0][0])
 
     def present(self, world: str, player: str) -> bool:
-        return bool(self._run("SELECT 1 FROM present_player WHERE world = %s AND player = %s", (world, player)))
+        return bool(
+            self._run("SELECT 1 FROM present_player WHERE world = %s AND player = %s", (world, player), read=True)
+        )
 
     def expire(self, now: datetime) -> int:
         rows = self._run(
@@ -168,6 +199,7 @@ class Ledger:
             f"SELECT {_COLUMNS} FROM command "  # noqa: S608 - fixed columns
             "WHERE world = %s AND state IN ('created', 'handed') AND expires_at > %s ORDER BY id LIMIT %s",
             (world, now, limit),
+            read=True,
         )
         return [_row(values) for values in found]
 
@@ -180,7 +212,7 @@ class Ledger:
             )
 
     def find(self, key: str) -> Row | None:
-        found = self._run(f"SELECT {_COLUMNS} FROM command WHERE key = %s", (key,))  # noqa: S608 - fixed columns
+        found = self._run(f"SELECT {_COLUMNS} FROM command WHERE key = %s", (key,), read=True)  # noqa: S608
         return _row(found[0]) if found else None
 
     def finish(self, key: str, state: str, reason: str | None, detail: str | None, now: datetime) -> None:
@@ -295,6 +327,9 @@ class Broker:
                 _log.warning("the database is unavailable: %s", error)
             self.state.set("failing", f"cannot reach the database: {error}")
             return HTTPStatus.SERVICE_UNAVAILABLE, {"error": "the database is unavailable"}
+        except Fault as error:
+            _log.error("the database refused a %s from %s: %s", path, world, error)
+            return HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "the broker failed to keep the request"}
 
     def _world_of(self, sender: str, worlds: dict[str, str]) -> str | None:
         """The world whose container has the sender's address. A world the generation no longer
@@ -320,6 +355,8 @@ class Broker:
                 self.rules.sweep(self.clock())
         except Unavailable as error:
             self.state.set("failing", f"cannot reach the database: {error}")
+        except Fault as error:
+            _log.error("the database refused the expiry sweep: %s", error)
 
     def _sign_in_now(self) -> psycopg.Connection[Any]:
         documents = self._documents
@@ -471,7 +508,8 @@ def server(broker: Broker, address: tuple[str, int]) -> ThreadingHTTPServer:
             except ValueError:
                 self.reply(HTTPStatus.LENGTH_REQUIRED, {"error": "Content-Length is required"})
                 return
-            if not 0 < length <= MAX_BODY:
+            # An empty body is read, and refused as malformed, so it is audited.
+            if not 0 <= length <= MAX_BODY:
                 self.reply(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": f"a request is at most {MAX_BODY} bytes"})
                 return
             body = self.rfile.read(length)

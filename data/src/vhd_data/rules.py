@@ -9,6 +9,7 @@ since it names no world, and never reaches this module.
 """
 
 import json
+import math
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -55,16 +56,39 @@ class Malformed(ValueError):
 
 
 def parse(body: bytes) -> object:
-    """A request's body, read strictly: bad UTF-8, NaN, Infinity or anything else JSON does not allow
-    is malformed."""
+    """A request's body, read strictly: bad UTF-8, NaN, Infinity, a number too large to be finite,
+    or anything else JSON does not allow is malformed, and so is a NUL or a lone surrogate in any
+    string, which neither the database nor the game takes."""
 
     def refuse(constant: str) -> object:
         raise Malformed(f"{constant} is not JSON")
 
+    def finite(text: str) -> float:
+        number = float(text)
+        if not math.isfinite(number):
+            raise Malformed(f"{text[:20]} is no finite number")
+        return number
+
     try:
-        return json.loads(body.decode("utf-8"), parse_constant=refuse)
+        document = json.loads(body.decode("utf-8"), parse_constant=refuse, parse_float=finite)
     except (UnicodeDecodeError, ValueError) as error:
         raise Malformed(str(error)) from None
+    _clean(document)
+    return document
+
+
+def _clean(value: object) -> None:
+    """Refuse a NUL or a lone surrogate anywhere in a parsed document, keys included."""
+    if isinstance(value, str):
+        if "\x00" in value or any("\ud800" <= c <= "\udfff" for c in value):
+            raise Malformed("a string holds a NUL or a lone surrogate")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _clean(key)
+            _clean(item)
+    elif isinstance(value, list):
+        for item in value:
+            _clean(item)
 
 
 def stamp(at: datetime) -> str:
@@ -227,7 +251,7 @@ class Rules:
             return 400, {"error": found}
         report: dict[str, Any] = document  # type: ignore[assignment]
         row = self.store.find(report["key"])
-        if row is None or row.world != world or row.state not in ("handed", "ran", "refused") or row.handed_at is None:
+        if row is None or row.world != world or row.state not in ("handed", "ran", "refused"):
             return 409, {"error": "no command with that key was handed to this world"}
         if row.state != "handed":
             return 204, None

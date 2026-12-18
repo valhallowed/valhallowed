@@ -10,7 +10,7 @@ from typing import Any
 import psycopg
 import pytest
 
-from vhd_data.broker import Broker, server
+from vhd_data.broker import Broker, Fault, server
 from vhd_data.documents import Reader
 from vhd_data.test_documents import CONTRACTS, DATABASE, PASSWORD, STATUS_URL, write
 from vhd_data.test_rules import Memory
@@ -249,6 +249,11 @@ def test_a_world_issues_polls_and_reports_over_http_and_a_stranger_is_turned_awa
         outcome = json.dumps({"contract": 1, "key": key, "outcome": "ran"}).encode()
         assert http(f"{url}/outcome", "POST", outcome) == (204, None)
         assert http(f"{url}/nothing", "GET")[0] == 404
+        # An empty body is read, refused as malformed, and audited.
+        status, empty = http(f"{url}/issue", "POST", b"")
+        assert (status, empty["refused"]["reason"]) == (200, "malformed")
+        counts = held.rules.counts
+        assert (counts.issued, counts.ran, counts.refused, counts.expired) == (1, 1, 1, 0)
 
         # The same address, no longer any world's: turned away, logged, and nothing audited.
         held.resolve = lambda name: set()
@@ -260,3 +265,56 @@ def test_a_world_issues_polls_and_reports_over_http_and_a_stranger_is_turned_awa
     finally:
         listening.shutdown()
         listening.server_close()
+
+
+def world_broker(setup: Setup, store: Any, settings: dict[str, Any]) -> Broker:
+    """A broker over store whose one world is this test's own address."""
+    broker_documents(setup.directory, commands=settings)
+    held = Broker(
+        reader=Reader("broker", setup.directory, CONTRACTS),
+        contracts=CONTRACTS,
+        store=store,
+        resolve=lambda name: {"127.0.0.1"} if name == "world-meadowfold-1a2b3c" else set(),
+        clock=lambda: datetime(2026, 12, 1, 20, 0, tzinfo=UTC),
+    )
+    held.step(float("inf"))
+    return held
+
+
+def banner(player: str) -> bytes:
+    issuer = {"kind": "player", "player": player}
+    return json.dumps({"contract": 1, "issuer": issuer, "verb": "banner", "args": {"text": "Hi."}}).encode()
+
+
+def test_requests_at_once_share_one_world_budget(setup: Setup) -> None:
+    players = [f"Steam_7656119000000{n:04d}" for n in range(10)]
+    on = {**COMMANDS_OFF, "enabled": True, "world_per_minute": 3, "player_per_minute": 3}
+    held = world_broker(setup, Memory({"Meadowfold": set(players)}), on)
+    answers: list[dict[str, Any]] = []
+
+    def issue(player: str) -> None:
+        answers.append(held.answer("POST", "/issue", "127.0.0.1", banner(player))[1])  # type: ignore[arg-type]
+
+    threads = [threading.Thread(target=issue, args=(player,)) for player in players]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+
+    assert sum(1 for answer in answers if "command" in answer) == 3
+    assert {answer["refused"]["reason"] for answer in answers if "refused" in answer} == {"world-budget"}
+
+
+def test_a_request_the_database_refuses_is_a_500_that_leaves_the_broker_running(setup: Setup) -> None:
+    class Refusing(Memory):
+        def add(self, row: Any) -> None:
+            raise Fault("value too long")
+
+    held = world_broker(setup, Refusing({"Meadowfold": {"Steam_76561190000000901"}}), {**COMMANDS_OFF, "enabled": True})
+    held.state.set("running")
+
+    status, answer = held.answer("POST", "/issue", "127.0.0.1", banner("Steam_76561190000000901"))
+
+    assert status == 500
+    assert answer == {"error": "the broker failed to keep the request"}
+    assert held.state.get() == ("running", None)
