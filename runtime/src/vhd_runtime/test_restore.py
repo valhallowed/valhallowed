@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from vhd_runtime import backups, restore, transfer
+from vhd_runtime.generation import Validator
 from vhd_runtime.restore import Place, RestoreFailed
 from vhd_runtime.test_backups import CONTRACTS, NOW, RECORD, chunk_name, write_save
 from vhd_runtime.transfer import Mounts
@@ -84,6 +85,14 @@ def test_a_record_naming_a_file_outside_a_save_is_refused(place: Place, file: st
     with pytest.raises(RestoreFailed, match=reason):
         restore.stage(place, name, RECORD)
     assert not (place.vhd / "escape").exists() and not place.staged.exists()
+
+
+def test_a_record_naming_a_file_outside_a_save_is_refused_whatever_its_contract_allows(place: Place) -> None:
+    name = backup_of(place)
+    edit_record(place, name, lambda r: r["files"][0].update(name="notes.txt"))
+    with pytest.raises(RestoreFailed, match="lists a file that is no part of a save"):
+        restore.stage(place, name, Validator({}))
+    assert not place.staged.exists()
 
 
 def test_a_file_named_twice_is_refused(place: Place) -> None:
