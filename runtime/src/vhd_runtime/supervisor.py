@@ -774,13 +774,18 @@ class Supervisor:
 
     def _observe_objects(self, world: str, objects: int) -> None:
         """A running world's count, recorded as an observation: a data volume that cannot take it
-        leaves the world running, keeps the older count, which only makes the next load's check
-        stricter, and the next report tries again. A restore's own records fail it instead."""
+        leaves the world running, and each pass tries again. Until a write succeeds, world truth
+        judges the next load by the older count, which may be lower or higher than the world's.
+        A restore's own records fail it instead."""
         try:
             self._remember_objects(world, objects)
         except OSError as error:
             if not self._remember_failing:
-                _log.error("cannot record the world's object count in the data volume: %s", error.strerror or error)
+                _log.error(
+                    "cannot record the world's object count in the data volume, so the next load is judged by "
+                    "the older one: %s",
+                    error.strerror or error,
+                )
             self._remember_failing = True
             return
         self._remember_failing = False
