@@ -152,10 +152,8 @@ class Apply:
         same directory at each start (runtime/src/vhd_runtime/supervisor.py, Paths.map_export).
         The volume carries Compose's labels, so Compose takes it as its own. Safe to repeat."""
         for cid in sorted(generation.children):
-            volume = f"{host.project}_{data_volume(cid)}"
-            labels = [f"{PROJECT_LABEL}={host.project}", f"{VOLUME_LABEL}={data_volume(cid)}"]
             try:
-                self.docker.output(["volume", "create", *(f"--label={label}" for label in labels), volume])
+                volume = self._create_volume(host, data_volume(cid))
                 self.docker.output(
                     [
                         "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "mkdir",
@@ -172,6 +170,14 @@ class Apply:
                     "directory; then run vhd apply again."
                 ) from error
 
+    def _create_volume(self, host: Host, name: str) -> str:
+        """Create the install's volume name, with Compose's labels, so Compose takes it as its own;
+        its full name. Safe to repeat."""
+        volume = f"{host.project}_{name}"
+        labels = [f"{PROJECT_LABEL}={host.project}", f"{VOLUME_LABEL}={name}"]
+        self.docker.output(["volume", "create", *(f"--label={label}" for label in labels), volume])
+        return volume
+
     def _make_log_folders(self, host: Host, generation: Generation) -> None:
         """Create the install's logs volume and make each child's folder in it, every world's and
         every data-layer service's, before Compose mounts the folder: it cannot mount a subpath
@@ -182,10 +188,8 @@ class Apply:
         folder is readable by anyone, since the control plane runs as the install folder's owner
         and reads it. The run is made even with no world, so the volume's first mount is always
         this image's /logs. Safe to repeat."""
-        volume = f"{host.project}_{layout.LOGS_VOLUME}"
-        labels = [f"{PROJECT_LABEL}={host.project}", f"{VOLUME_LABEL}={layout.LOGS_VOLUME}"]
         try:
-            self.docker.output(["volume", "create", *(f"--label={label}" for label in labels), volume])
+            volume = self._create_volume(host, layout.LOGS_VOLUME)
             self.docker.output(
                 [
                     "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "mkdir",

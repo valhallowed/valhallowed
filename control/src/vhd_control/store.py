@@ -144,11 +144,8 @@ class Store:
         the generation second (B1). vhd apply notes a world moving to a new port as holding them
         only once Compose has moved it."""
         directory = self.directory(child_id, child.port)
-        for level in (directory.parent, directory):
-            level.mkdir(exist_ok=True)
-            level.chmod(0o755)
-            if self.owner is not None:
-                os.chown(level, *self.owner)
+        self._prepare(directory.parent)
+        self._prepare(directory)
         generation, secrets = child.numbered(number, disconnect_players)
         self._write(directory / SECRETS_FILE, secrets, 0o644)
         self._write(directory / GENERATION_FILE, generation, 0o644)
@@ -157,10 +154,7 @@ class Store:
         """Publish a service's documents under number, secrets first, and note in state that the
         service holds them."""
         directory = self.root / service.name
-        directory.mkdir(exist_ok=True)
-        directory.chmod(0o755)
-        if self.owner is not None:
-            os.chown(directory, *self.owner)
+        self._prepare(directory)
         generation, secrets = service.numbered(number)
         self._write(directory / SECRETS_FILE, secrets, 0o644)
         self._write(directory / GENERATION_FILE, generation, 0o644)
@@ -168,13 +162,18 @@ class Store:
 
     def serves(self, name: str) -> bool:
         """Whether the service's directory has both of its files."""
-        directory = self.root / name
-        return (directory / SECRETS_FILE).exists() and (directory / GENERATION_FILE).exists()
+        return _has_documents(self.root / name)
 
     def holds(self, child_id: str, port: int) -> bool:
         """Whether the directory for port has both of the child's files."""
-        directory = self.directory(child_id, port)
-        return (directory / SECRETS_FILE).exists() and (directory / GENERATION_FILE).exists()
+        return _has_documents(self.directory(child_id, port))
+
+    def _prepare(self, directory: Path) -> None:
+        """Make a directory of documents, readable by its child and owned as the store is."""
+        directory.mkdir(exist_ok=True)
+        directory.chmod(0o755)
+        if self.owner is not None:
+            os.chown(directory, *self.owner)
 
     def directory(self, child_id: str, port: int) -> Path:
         """Where a child's documents live while its container runs on port: its subpath."""
@@ -306,3 +305,7 @@ def _generation(document: Mapping[str, Any]) -> Generation:
         backups=cast(str, document.get("backups", "")),
         limits=_limits(document.get("limits", {})),
     )
+
+
+def _has_documents(directory: Path) -> bool:
+    return (directory / SECRETS_FILE).exists() and (directory / GENERATION_FILE).exists()
