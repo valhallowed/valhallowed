@@ -91,7 +91,7 @@ if [[ $state != running ]]; then
   echo "$status" >&2
   cat "$install/status.err" >&2 2>/dev/null || true
   docker logs --tail 40 "$world" >&2 || true
-  [[ -z $control ]] || docker logs --tail 20 "$control" >&2 || true
+  docker logs --tail 20 "$control" >&2 || true
   # The checks run only once the world runs, so a wrong build shows here too.
   for image in $("$root/scripts/install-images.sh" "$install/compose.yaml" || true); do
     echo "accept: $image is from build '$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null || true)'" >&2

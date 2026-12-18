@@ -68,10 +68,7 @@ done
 [[ -n $render ]] || diagnose "the web map gave $ACCEPT_WORLD_NAME no render in ${wait_s}s"
 echo "accept: the web map had a render $((SECONDS - start))s after this check started"
 
-# The contract is checked as scripts/check-schema.sh checks its examples.
-if ! out=$(docker run --rm -i -v "$root:/repo:ro" -w /repo "$("$root/scripts/tool-image.sh" python)" sh -c '
-  pip install --quiet --disable-pip-version-check --root-user-action=ignore --no-deps -r scripts/requirements-check-schema.txt &&
-  check-jsonschema --schemafile contracts/web-map.worlds.schema.json -' <<< "$answer" 2>&1); then
+if ! out=$("$root/scripts/accept-contract.sh" web-map.worlds <<< "$answer"); then
   echo "accept: the web map's answer to GET /api/worlds breaks its contract:" >&2
   echo "$out" >&2
   exit 1
