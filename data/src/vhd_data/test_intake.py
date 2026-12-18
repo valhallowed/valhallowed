@@ -5,6 +5,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
+import psycopg
 import pytest
 
 from vhd_data.documents import Documents, Reader, validator
@@ -159,3 +160,26 @@ def test_intake_waits_for_a_database_that_is_not_up_yet(intake: tuple[Intake, Fa
     state, reason = taker.state.get()
     assert state == "starting"
     assert reason is not None and "cannot reach the database" in reason
+
+
+class Lost:
+    """A connection the database dropped mid-batch, which records whether it was closed."""
+
+    closed = False
+
+    def __init__(self) -> None:
+        self.close_called = False
+
+    def transaction(self) -> Any:
+        raise psycopg.OperationalError("server closed the connection unexpectedly")
+
+    def close(self) -> None:
+        self.close_called = True
+
+
+def test_a_lost_connection_is_closed_not_only_dropped() -> None:
+    lost = Lost()
+    telemetry = Telemetry(lambda: lost)  # type: ignore[arg-type, return-value]
+    with pytest.raises(Unavailable):
+        telemetry.take("Meadowfold", SESSION, [POSITION])
+    assert lost.close_called
