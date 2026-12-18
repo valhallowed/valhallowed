@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Control API logs reply",
-  "description": "I0: what the control API's GET /logs answers with 200: the newest lines of the log contracts/control.logs.schema.json asked for, oldest first, at most as many as it asked for.",
+  "description": "I0: what the control API's GET /logs answers with 200: the newest lines of the log contracts/control.logs.schema.json asked for, oldest first, at most as many as it asked for, and fewer where they would pass 4 MiB in UTF-8.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "lines"],
