@@ -80,6 +80,10 @@ const timer = setInterval(() => {
 }, POLL_MS);
 
 function stop(): void {
+  // A second signal while it stops changes nothing.
+  if (!running) {
+    return;
+  }
   running = false;
   clearInterval(timer);
   server.close(() => {
