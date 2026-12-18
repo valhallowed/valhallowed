@@ -18,6 +18,7 @@ and dropped, and the plugin never waits for a retry.
 | the database unavailable | 503 |
 """
 
+import contextlib
 import json
 import logging
 import socket
@@ -97,6 +98,9 @@ class Telemetry:
                     self._write(connection, world, session, events)
             except psycopg.Error as error:
                 if connection.closed or isinstance(error, psycopg.OperationalError):
+                    # Closed, not just dropped: one that only failed may still be open.
+                    with contextlib.suppress(psycopg.Error):
+                        connection.close()
                     self._connection = None
                 raise Unavailable(str(error)) from error
 

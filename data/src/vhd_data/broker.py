@@ -18,6 +18,7 @@ gives the world's Compose service, as intake does, and asks on every request.
 The decisions are vhd_data.rules'; this module is their HTTP and their table.
 """
 
+import contextlib
 import json
 import logging
 import socket
@@ -135,6 +136,10 @@ class Ledger:
                     cursor = self._connection.execute(statement.encode(), args)
                     return list(cursor.fetchall()) if cursor.description is not None else [(cursor.rowcount,)]
                 except (psycopg.OperationalError, psycopg.InterfaceError) as error:
+                    # Closed, not just dropped: a statement past its timeout leaves it open.
+                    if self._connection is not None:
+                        with contextlib.suppress(psycopg.Error):
+                            self._connection.close()
                     self._connection = None
                     if read and attempt == 1:
                         continue
