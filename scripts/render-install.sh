@@ -30,4 +30,12 @@ if [[ $pin == --pin ]]; then
     # Each ref is spelled once, as the last word of its x-vhd line.
     sed -i "s| $ref\$| $ref@$digest|" "$out"
   done
+  # A line that no longer ends in its ref would be left unpinned without a word.
+  mapfile -t pinned < <("$root/scripts/install-images.sh" "$out")
+  for ref in "${pinned[@]}"; do
+    if [[ ! $ref =~ @sha256:[0-9a-f]{64}$ ]]; then
+      echo "render-install: $ref in $out is not pinned by digest" >&2
+      exit 1
+    fi
+  done
 fi
