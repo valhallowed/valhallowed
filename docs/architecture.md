@@ -536,7 +536,12 @@ markers and journal entries are records, never commands.
   command's row is both its place in its world's queue and its audit: who
   issued it, for which world and which player if any, its verb and
   arguments, its idempotency key, when it was issued, handed over and
-  finished, and its outcome with why. Only the broker writes it. The plugin reports each outcome
+  finished, and its outcome with why. Only the broker writes it, and it
+  keeps every command, so a restart of the broker loses none. For
+  `player-absent` it reads who is in each world from a view of its own,
+  `present_player`, by the live players' rule, platform ids included, which
+  the web map's view never shows. Its status counts the commands issued, run,
+  refused and expired since it started. The plugin reports each outcome
   to the broker, never to the database.
 - **A world takes its commands by polling.** The plugin asks the broker for its
   world's commands each poll interval and reports each outcome; the game
