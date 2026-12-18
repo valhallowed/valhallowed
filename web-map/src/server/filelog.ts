@@ -3,7 +3,7 @@
 // can only cost file lines, never hold up a request. A file that cannot be written warns once to
 // standard error, which Docker keeps, and the web map goes on.
 
-import { chmod, open, rename, type FileHandle } from "node:fs/promises";
+import { open, rename, type FileHandle } from "node:fs/promises";
 
 // A log file this big is closed, and a new one starts; one before it, this name and ".1", is kept.
 export const LOG_FILE_MAX_BYTES = 8 * 1024 * 1024;
@@ -15,6 +15,8 @@ export const QUEUE_MAX = 10_000;
 export const DROP_REPORT_MS = 60_000;
 // How long a stop waits for the file to take what is queued.
 export const FLUSH_WAIT_MS = 2_000;
+// How long after a failed write the file is left alone; the lines meanwhile are dropped, and counted.
+export const RETRY_MS = 10_000;
 // Readable by any user: the control plane reads the files its children write, and runs as the
 // install folder's owner, not as the children's user.
 const FILE_MODE = 0o644;
@@ -30,7 +32,7 @@ export const disk: Files = {
     const handle: FileHandle = await open(path, "a", FILE_MODE);
     try {
       // The mode open gives is narrowed by the umask.
-      await chmod(path, FILE_MODE);
+      await handle.chmod(FILE_MODE);
       const { size } = await handle.stat();
       return {
         size,
@@ -47,7 +49,8 @@ export const disk: Files = {
   rename: (from, to) => rename(from, to),
 };
 
-/** The time a line is written at, as the Python children write theirs: 2026-12-18 12:34:56,789. */
+/** The time a line is written at, as the Python children write theirs: 2026-12-18 12:34:56,789. In
+ * UTC, which is their local time too: every VHD container runs in UTC. */
 function stamp(at: Date): string {
   return at.toISOString().replace("T", " ").replace(".", ",").slice(0, 23);
 }
@@ -62,7 +65,10 @@ export class FileLog {
   private dropped = 0;
   private warnedDrop = false;
   private warnedWrite = false;
+  private warnedRotate = false;
+  private closed = false;
   private reportedAt: number;
+  private retryAt = Number.NEGATIVE_INFINITY;
   private file: Awaited<ReturnType<Files["open"]>> | undefined;
   private writing: Promise<void> | undefined;
 
@@ -78,8 +84,16 @@ export class FileLog {
     this.reportedAt = now();
   }
 
-  /** Queue a line for the file, never waiting: a full queue drops it, and counts it. */
+  /** Queue a line for the file, never waiting. A full queue drops it, and counts it, as does a file
+   * left alone after a failed write; once the log is closed, a line goes to Docker alone. */
   write(line: string): void {
+    if (this.closed) {
+      return;
+    }
+    if (this.now() < this.retryAt) {
+      this.dropped += 1;
+      return;
+    }
     if (this.queue.length >= this.capacity) {
       this.dropped += 1;
       if (!this.warnedDrop) {
@@ -88,8 +102,47 @@ export class FileLog {
       }
       return;
     }
-    this.queue.push(`${stamp(new Date(this.now()))} ${this.prefix} ${oneEvent(line)}\n`);
+    this.queue.push(this.line(oneEvent(line)));
     this.kick();
+  }
+
+  /** Wait, at most waitMs, for the file to take what is queued. Whether it did. */
+  async flush(waitMs: number = FLUSH_WAIT_MS): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), waitMs);
+    });
+    try {
+      while (this.writing !== undefined) {
+        if (!(await Promise.race([this.writing.then(() => true), late]))) {
+          return false;
+        }
+      }
+      return true;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Take no more lines, say how many were dropped since the last count, and flush, then close the
+   * file. A file that did not take its lines in time is left to close on its own: a disk that
+   * hangs never holds up a stop past waitMs. */
+  async close(waitMs: number = FLUSH_WAIT_MS): Promise<void> {
+    this.closed = true;
+    if (this.dropped > 0) {
+      this.queue.push(this.line(`${this.dropped} log lines dropped`));
+      this.dropped = 0;
+      this.kick();
+    }
+    if (await this.flush(waitMs)) {
+      await this.drop();
+    } else {
+      void this.drop();
+    }
+  }
+
+  private line(text: string): string {
+    return `${stamp(new Date(this.now()))} ${this.prefix} ${text}\n`;
   }
 
   /** Start the writer unless it runs: one batch is written at a time. A line queued as it ends starts it again. */
@@ -105,41 +158,21 @@ export class FileLog {
     });
   }
 
-  /** Wait, at most waitMs, for the file to take what is queued. */
-  async flush(waitMs: number = FLUSH_WAIT_MS): Promise<void> {
-    let timer: NodeJS.Timeout | undefined;
-    const late = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, waitMs);
-    });
-    try {
-      while (this.writing !== undefined) {
-        const settled = await Promise.race([this.writing.then(() => true), late.then(() => false)]);
-        if (!settled) {
-          return;
-        }
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  /** Flush, as flush does, then close the file. */
-  async close(waitMs: number = FLUSH_WAIT_MS): Promise<void> {
-    await this.flush(waitMs);
-    await this.drop();
-  }
-
   private async drain(): Promise<void> {
     while (this.queue.length > 0) {
       if (this.dropped > 0 && this.now() - this.reportedAt >= DROP_REPORT_MS) {
         this.reportedAt = this.now();
-        this.queue.push(`${stamp(new Date(this.now()))} ${this.prefix} ${this.dropped} log lines dropped\n`);
+        this.queue.push(this.line(`${this.dropped} log lines dropped`));
         this.dropped = 0;
       }
-      const batch = this.queue.splice(0, this.queue.length).join("");
+      const batch = this.queue.splice(0, this.queue.length);
+      const progress = { written: 0 };
       try {
-        await this.append(batch);
+        await this.append(batch, progress);
       } catch (error) {
+        // A write that fails part-way may leave its last line cut short in the file.
+        this.dropped += batch.length - progress.written;
+        this.retryAt = this.now() + RETRY_MS;
         await this.drop();
         if (!this.warnedWrite) {
           this.warnedWrite = true;
@@ -149,16 +182,50 @@ export class FileLog {
     }
   }
 
-  private async append(text: string): Promise<void> {
-    const bytes = Buffer.byteLength(text, "utf8");
-    this.file ??= await this.files.open(this.path);
-    if (this.file.size > 0 && this.file.size + bytes > this.maxBytes) {
-      await this.drop();
-      await this.files.rename(this.path, `${this.path}.1`);
-      this.file = await this.files.open(this.path);
+  /** Write the lines, starting a new file wherever the next line would take this one past its
+   * bound; a line over the bound alone has a file to itself. progress counts the lines written,
+   * so a failure says how many were not. */
+  private async append(lines: string[], progress: { written: number }): Promise<void> {
+    let next = 0;
+    let mayRotate = true;
+    while (next < lines.length) {
+      this.file ??= await this.files.open(this.path);
+      const first = Buffer.byteLength(lines[next] ?? "", "utf8");
+      if (this.file.size > 0 && this.file.size + first > this.maxBytes && mayRotate) {
+        mayRotate = await this.rotate();
+        continue;
+      }
+      let end = next + 1;
+      let bytes = first;
+      while (end < lines.length) {
+        const more = Buffer.byteLength(lines[end] ?? "", "utf8");
+        if (mayRotate && this.file.size + bytes + more > this.maxBytes) {
+          break;
+        }
+        bytes += more;
+        end += 1;
+      }
+      await this.file.write(lines.slice(next, end).join(""));
+      this.file.size += bytes;
+      next = end;
+      progress.written = next;
     }
-    await this.file.write(text);
-    this.file.size += bytes;
+  }
+
+  /** Close the file and keep it as the one before, so the next opens empty. Whether it could: a
+   * file that cannot be renamed is written on, past its bound, until a later batch can. */
+  private async rotate(): Promise<boolean> {
+    await this.drop();
+    try {
+      await this.files.rename(this.path, `${this.path}.1`);
+      return true;
+    } catch (error) {
+      if (!this.warnedRotate) {
+        this.warnedRotate = true;
+        this.warn(`the log file ${this.path} cannot start a new file (${String(error)}); writing on past its bound`);
+      }
+      return false;
+    }
   }
 
   private async drop(): Promise<void> {
