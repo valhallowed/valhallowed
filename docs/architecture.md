@@ -565,9 +565,10 @@ markers and journal entries are records, never commands.
   not-permitted, issuer-rate, not-allowlisted, switched-off, world-budget. A
   player may issue a teleport or a banner; a whisper is the broker's own
   reply, which no player issues. An issuer's rate counts every request it made
-  in the trailing minute, refused ones included, so a flood of refused
-  requests is still a flood; a world's budget counts the commands created for
-  it in the trailing minute. The broker sets each key; the plugin keeps
+  in the trailing minute, in any world, refused ones included, so a flood of
+  refused requests is still a flood; a request whose issuer cannot be read
+  counts toward no rate. A world's budget counts the commands created for it
+  in the trailing minute. The broker sets each key; the plugin keeps
   each key in its own storage, across restarts of its world, until its
   command's `expires_at` plus one poll interval, and runs none twice: a
   command handed again, because its report was lost, gets the outcome
