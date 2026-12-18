@@ -221,6 +221,9 @@ def test_a_world_name_ending_in_a_newline_is_refused(tmp_path: Path) -> None:
         ("[<>]", "[<>]"),
         ("^[]$]$", "^[]$]\\Z"),
         ("^[^]$]$", "^[^]$]\\Z"),
+        ("^[^]x$]$", "^[^]x$]\\Z"),
+        ("[$", "[$"),
+        ("[^", "[^"),
     ],
 )
 def test_a_pattern_s_dollar_outside_a_class_and_unescaped_is_the_end_of_the_string(pattern: str, python: str) -> None:

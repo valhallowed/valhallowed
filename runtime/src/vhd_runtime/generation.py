@@ -224,7 +224,8 @@ def _ecma(pattern: str) -> str:
             in_class = char != "]"
         elif char == "[":
             in_class = True
-            # A ] first in a class, after any ^, is one of its characters, not its end.
+            # A ] first in a class, after any ^, is one of its characters, not its end, as Python
+            # reads it; ECMA-262 reads [] as empty and [^] as any character, which no contract uses.
             for literal in "^]":
                 if pattern[at + 1 : at + 2] == literal:
                     out.append(char)
