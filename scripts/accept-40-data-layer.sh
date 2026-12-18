@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Acceptance check: the data layer's services run as VHD's unprivileged user
-# with every capability dropped, on the install network. Only the web map
-# publishes a port, the manifest's. See accept.sh for the ACCEPT_ variables.
+# with every capability dropped. Only the web map publishes a port, the
+# manifest's. See accept.sh for the ACCEPT_ variables.
 set -euo pipefail
 
 for entry in "database:$ACCEPT_DATABASE" "intake:$ACCEPT_INTAKE" "web-map:$ACCEPT_WEB_MAP" "broker:$ACCEPT_BROKER"; do
