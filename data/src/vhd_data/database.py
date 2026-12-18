@@ -106,6 +106,7 @@ class Database:
             self._init()
             self._start()
         except (OSError, subprocess.CalledProcessError, TimeoutError, psycopg.Error) as error:
+            self._shut_down()
             _log.error("the database cannot start: %s", error)
             self.state.set("failing", f"cannot start PostgreSQL: {error}")
             self._report(documents)
@@ -247,16 +248,16 @@ class Database:
         self.reporter.send(documents.generation["status_url"], status)
 
     def _shut_down(self) -> None:
-        """PostgreSQL's fast shutdown: open transactions roll back, and the cluster stops clean."""
-        if self._server is None or self._server.poll() is not None:
-            return
-        os.kill(self._server.pid, signal.SIGINT)
-        try:
-            self._server.wait(STOP_TIMEOUT_S)
-        except subprocess.TimeoutExpired:
-            _log.error("PostgreSQL did not stop within %s s; killing it", STOP_TIMEOUT_S)
-            self._server.kill()
-            self._server.wait()
+        """PostgreSQL's fast shutdown: open transactions roll back, and the cluster stops clean. Its
+        last lines are logged whether it stops now or had stopped already."""
+        if self._server is not None and self._server.poll() is None:
+            os.kill(self._server.pid, signal.SIGINT)
+            try:
+                self._server.wait(STOP_TIMEOUT_S)
+            except subprocess.TimeoutExpired:
+                _log.error("PostgreSQL did not stop within %s s; killing it", STOP_TIMEOUT_S)
+                self._server.kill()
+                self._server.wait()
         self._drain()
 
     def _drain(self) -> None:
