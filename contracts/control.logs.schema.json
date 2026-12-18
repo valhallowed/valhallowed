@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Control API logs",
+  "description": "I0: what the control API's GET /logs asks for, an operator action: the newest lines of one log. Its query names whose, ?world=<save name>, ?service=<service> or ?control_plane=true, and how many, &lines=<count>, each key once; the control plane reads that query as this document, lines as a whole number, and validates it (G6). It answers 200 with contracts/control.logs-reply.schema.json: that log's newest lines across its file and the one before it, oldest first, and none for a log not written yet. A line written as the log rotates, while it is read, may be missed or read twice, and the newest line may come cut short while it is still being written. The reply holds at most 4 MiB of lines, in UTF-8: past that, it leaves out the oldest. Otherwise it answers {\"error\": <why>}: 400 for a query that breaks this contract, 404 for a world or a service the install does not run, and 503 while there is no generation yet, for a world or a service; the control plane's own log is served whenever it answers.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "lines"],
+  "oneOf": [
+    { "required": ["world"] },
+    { "required": ["service"] },
+    { "required": ["control_plane"] }
+  ],
+  "properties": {
+    "contract": {
+      "description": "The version of this contract.",
+      "const": 1
+    },
+    "world": {
+      "description": "A world's log, its runtime's: by the world's save name.",
+      "$ref": "../schema/manifest.schema.json#/$defs/save_name"
+    },
+    "service": {
+      "description": "A data-layer service's log, by the service's name.",
+      "enum": ["database", "intake", "web-map"]
+    },
+    "control_plane": {
+      "description": "The control plane's own log.",
+      "const": true
+    },
+    "lines": {
+      "description": "How many of the log's newest lines, at most.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    }
+  }
+}

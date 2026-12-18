@@ -80,8 +80,10 @@ RECORD_TIME = "%Y-%m-%dT%H:%M:%SZ"
 GAME_LINE_MAX = 4096
 # How long the supervisor waits, once the game has exited, for its last output to be logged.
 READER_JOIN_S = 1.0
-# Control characters but the tab: a line is one event, and a terminal reads the log.
-GAME_UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+# Control characters but the tab, C1's among them: a line is one event, and a terminal reads the log.
+GAME_UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+# What the reader reads at a time once it can log no more, so the game never blocks on its output.
+DISCARD_BYTES = 65536
 
 _log = logging.getLogger(__name__)
 
@@ -223,7 +225,21 @@ def launch(command: list[str], env: dict[str, str], cwd: Path) -> Process:
 def forward_output(stream: IO[bytes], secret: bytes | None) -> None:
     """Log each line of the stream as one event, until it ends. A line over GAME_LINE_MAX bytes is cut
     and says so. The password is removed from the bytes before they are decoded or any character
-    is replaced, so none of it, nor a part of it at the cut, appears in a line."""
+    is replaced, so none of it, nor a part of it at the cut, appears in a line. Should logging a
+    line fail, the rest of the output is read and dropped: the game blocks on a pipe no one reads."""
+    try:
+        _forward(stream, secret)
+    except Exception:
+        with contextlib.suppress(Exception):
+            _log.exception("the game's output can no longer be logged; dropping the rest of it")
+        # What is there, not a full block: the reader ends as soon as the output does.
+        read = getattr(stream, "read1", stream.read)
+        with contextlib.suppress(OSError, ValueError):
+            while read(DISCARD_BYTES):
+                pass
+
+
+def _forward(stream: IO[bytes], secret: bytes | None) -> None:
     while raw := stream.readline(GAME_LINE_MAX):
         cut = len(raw) == GAME_LINE_MAX and not raw.endswith(b"\n")
         if cut:

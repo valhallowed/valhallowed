@@ -5,12 +5,14 @@ import json
 import socket
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 from vhd_control.schemas import Schemas
 
 TIMEOUT_S = 10
 STATUS_CONTRACT = "contracts/control.status.schema.json"
 RESTORE_REPLY_CONTRACT = "contracts/control.restore-reply.schema.json"
+LOGS_REPLY_CONTRACT = "contracts/control.logs-reply.schema.json"
 
 
 class Unreachable(Exception):
@@ -92,3 +94,32 @@ def restore(path: Path, schemas: Schemas, world: str, backup: str) -> dict[str, 
         raise Unreachable(f"the control plane's answer to the restore breaks its contract, {problem}")
     reply: dict[str, Any] = document
     return reply
+
+
+def logs(path: Path, schemas: Schemas, which: dict[str, str | bool], lines: int) -> list[str]:
+    """GET /logs: the newest lines of one log, which names as contracts/control.logs.schema.json
+    does, held to the reply's contract. Raises Refused when the control plane refused it with its
+    reason, and Unreachable when it did not answer, or answered with no JSON that meets the contract."""
+    named = {key: str(value).lower() if isinstance(value, bool) else value for key, value in which.items()}
+    query = urlencode({**named, "lines": lines})
+    connection = _UnixConnection(path)
+    try:
+        connection.request("GET", f"/logs?{query}")
+        response = connection.getresponse()
+        answer = response.read()
+    except (OSError, http.client.HTTPException) as error:
+        raise Unreachable(f"the control plane does not answer on {path}: {error}") from error
+    finally:
+        connection.close()
+    try:
+        document = json.loads(answer)
+    except ValueError as error:
+        raise Unreachable(f"the control plane answered {response.status}, not in JSON: {error}") from error
+    if response.status != http.client.OK:
+        why = document.get("error") if isinstance(document, dict) else None
+        raise Refused(str(why) if why else f"the control plane answered {response.status}")
+    problem = schemas.problem(LOGS_REPLY_CONTRACT, document)
+    if problem is not None:
+        raise Unreachable(f"the control plane's logs break their contract, {problem}")
+    found: list[str] = document["lines"]
+    return found

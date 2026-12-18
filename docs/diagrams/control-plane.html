@@ -341,6 +341,7 @@
       { f: 'cp', t: 'gr', l: 'mounts its own folder', d: 'Each game runtime and each data-layer service gets its own folder of the logs volume alone, writable, so no child reaches another’s log. The control plane gets the whole volume, read-only.' },
       { f: 'gr', t: 'gr', l: 'game output into the log', d: 'The supervisor reads the game server’s output a line at a time, off its loop, and logs it as it logs its own lines. A line is one event, and the world’s password is never in one.' },
       { f: 'gr', t: 'gr', l: 'log to Docker and to a file', d: 'At 8 MiB a new file starts and one before it is kept, so a log never holds more than 16 MiB. A file that cannot be written leaves the world running, logging to Docker.' },
+      { f: 'ui', t: 'cp', l: 'vhd logs Meadowfold', d: 'A log’s newest lines through the control API, at most 1000, a world’s, a service’s or the control plane’s, read back from the end of its file and the one before it, each with its control characters replaced.' },
       { note: 'the control plane keeps its own log the same way, in its own volume', a: 'ui', b: 'cp', d: 'No Docker socket is needed to read a child’s log, and a child that cannot write its file costs the control plane nothing.' }
     ] },
     import: { label: 'World import', cap: 'vhd checks the save in a one-off container of the game runtime’s image, which keeps it as a backup of its world; vhd then asks for its restore. The save it replaces is backed up first, and put back if the import fails to load.', steps: [

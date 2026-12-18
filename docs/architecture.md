@@ -199,10 +199,11 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   the control API (§ Game runtimes). The CLI runs from the control plane's
   image, so a host needs only Docker. The control API answers on a Unix socket
   in a volume only the control plane and `vhd` mount, so no child and no network
-  reaches it. It serves status (`GET /status`) and an operator action, a restore
-  (`POST /restore`, `vhd restore`): validated against its contract, then against
-  the install, which takes only a backup the world's runtime has reported
-  (`vhd backups` lists them). A refusal changes nothing. `vhd import` and
+  reaches it. It serves status (`GET /status`) and two operator actions, each
+  validated against its contract, then against the install: a log's newest
+  lines (`GET /logs`, `vhd logs`; § Logs below), and a restore
+  (`POST /restore`, `vhd restore`), which takes only a backup the world's
+  runtime has reported (`vhd backups` lists them). A refusal changes nothing. `vhd import` and
   `vhd export` run the game runtime's image with the server manager's access to
   Docker instead; an import asks for its restore by writing the same restore
   record the control API writes into the control plane's state, without waiting
@@ -222,9 +223,12 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   and the CLI, the TUI and the admin console read the same lines through the
   control API (`GET /logs`, `vhd logs`). A log file is bounded: at 8 MiB the
   child starts a new one and keeps one before it, `child.log.1`, so a child's
-  log never holds more than 16 MiB on the volume. A request names one world or
-  service and how many of its newest lines, at most 1000; one for a child with
-  no log yet answers with none. A log line is one event, and never carries a
+  log never holds more than 16 MiB on the volume. A request names one world,
+  one service or the control plane and how many of its newest lines, at most
+  1000, read back from the end of the file and the one before it; one for a
+  child with no log yet answers with none. Each line comes with its control
+  characters replaced and cut at 8192 characters, since a terminal prints it,
+  and a reply holds at most 4 MiB of lines, leaving out the oldest past that. A log line is one event, and never carries a
   secret. Writing the file is an observation: a child writes it on a thread of
   its own, behind a queue of 10000 lines, so a disk that hangs costs only file
   lines, which the file counts and reports at most once a minute, and never

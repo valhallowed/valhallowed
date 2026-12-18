@@ -6,8 +6,9 @@
   speak for another.
   The sender check trusts source addresses, which holds while no child can forge one: every
   child runs without capabilities (render.LOCKED_DOWN), NET_RAW included.
-- The control API (I0): GET /status, and POST /restore, an operator action, on a Unix socket in a
-  volume only the control plane and vhd mount, so no child and no network reaches it.
+- The control API (I0): GET /status, and two operator actions, GET /logs and POST /restore, on a
+  Unix socket in a volume only the control plane and vhd mount, so no child and no network reaches
+  it.
 """
 
 import json
@@ -23,6 +24,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import parse_qsl, urlsplit
 
 from vhd_control.daemon import ActionRefused, Daemon
 from vhd_control.naming import child_id
@@ -32,6 +34,9 @@ from vhd_control.status import StatusBook
 STATUS_SCHEMA = "contracts/game-runtime.status.schema.json"
 SERVICE_STATUS_SCHEMA = "contracts/service.status.schema.json"
 RESTORE_SCHEMA = "contracts/control.restore.schema.json"
+LOGS_SCHEMA = "contracts/control.logs.schema.json"
+# A query's numbers, at most this many digits: the contract bounds them far lower.
+QUERY_DIGITS = 6
 MAX_BODY = 16 * 1024
 # A whole request, from connect to reply, gets this long.
 TIMEOUT_S = 5
@@ -81,8 +86,10 @@ class _Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
 
-    def reply(self, code: HTTPStatus, document: object | None = None) -> None:
-        body = b"" if document is None else json.dumps(document).encode()
+    def reply(self, code: HTTPStatus, document: object | None = None, ascii_only: bool = True) -> None:
+        """ascii_only=False writes the text as UTF-8 rather than escaped, for a document that cannot
+        hold a lone surrogate, as a log's lines, decoded with replacement, cannot."""
+        body = b"" if document is None else json.dumps(document, ensure_ascii=ascii_only).encode()
         self.send_response(code)
         if document is not None:
             self.send_header("Content-Type", "application/json")
@@ -269,9 +276,38 @@ class _UnixServer(socketserver.ThreadingUnixStreamServer):
             _log.warning("control request failed", exc_info=True)
 
 
+def logs_request(query: str) -> dict[str, Any] | str:
+    """GET /logs's query as the document contracts/control.logs.schema.json describes, or why it
+    cannot be one. Each key comes once; lines is read as a whole number and control_plane as a
+    boolean, and every other value is kept as text, so the contract judges it."""
+    try:
+        pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=bool(query), max_num_fields=8)
+    except ValueError as error:
+        return f"the query cannot be read: {error}"
+    document: dict[str, Any] = {"contract": 1}
+    seen: set[str] = set()
+    for key, value in pairs:
+        if key in seen:
+            return f"the query gives {key} more than once"
+        if key == "contract":
+            return "the query names no contract: GET /logs's is version 1"
+        seen.add(key)
+        if key == "lines" and value.isascii() and value.isdigit() and len(value) <= QUERY_DIGITS:
+            document[key] = int(value)
+        elif key == "control_plane" and value in ("true", "false"):
+            document[key] = value == "true"
+        else:
+            document[key] = value
+    return document
+
+
 def control_server(daemon: Daemon, path: Path) -> _UnixServer:
     class Handler(_Handler):
         def do_GET(self) -> None:
+            url = urlsplit(self.path)
+            if url.path == "/logs":
+                self.logs(url.query)
+                return
             if self.path != "/status":
                 self.not_found()
                 return
@@ -280,6 +316,28 @@ def control_server(daemon: Daemon, path: Path) -> _UnixServer:
                 self.reply(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "no generation yet; run vhd apply"})
                 return
             self.reply(HTTPStatus.OK, status)
+
+        def logs(self, query: str) -> None:
+            """An operator action: the query validated whole against its contract, then by the
+            control plane against the install (G6)."""
+            document = logs_request(query)
+            problem = document if isinstance(document, str) else daemon.schemas.problem(LOGS_SCHEMA, document)
+            if problem is not None:
+                self.reply(HTTPStatus.BAD_REQUEST, {"error": problem})
+                return
+            try:
+                lines = daemon.logs(cast(dict[str, Any], document))
+            except ActionRefused as refused:
+                self.reply(HTTPStatus(refused.status), {"error": str(refused)})
+                return
+            except OSError as error:
+                # The volume is read-only here, so a log that cannot be read is the host's to fix.
+                _log.warning("a log could not be read: %s", error)
+                why = error.strerror or type(error).__name__
+                self.reply(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": f"the log could not be read: {why}"})
+                return
+            # Escaped, a line's every other character would take six bytes.
+            self.reply(HTTPStatus.OK, {"contract": 1, "lines": lines}, ascii_only=False)
 
         def do_POST(self) -> None:
             """An operator action: validated whole against its contract, then by the control plane

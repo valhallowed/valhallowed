@@ -23,8 +23,13 @@ from vhd_control.text import printable
 from vhd_control.transfer import Refused as TransferRefused
 from vhd_control.transfer import Transfer
 
+# vhd logs: the names that are not a world's, and how many lines by default.
+SERVICES = (layout.DATABASE, layout.INTAKE, layout.WEB_MAP)
+CONTROL_PLANE = layout.CONTROL_PLANE
+LOG_LINES = 100
 
-def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> int:
+
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vhd", description="Valhallowed's control plane CLI.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("validate", help="check manifest.toml and secrets.toml, and show what they reconcile to")
@@ -34,6 +39,16 @@ def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> int:
     restore = commands.add_parser("restore", help="restore one of a world's backups, once no players are online")
     restore.add_argument("world", help="the world's save name")
     restore.add_argument("backup", help="the backup's name, as vhd backups lists it")
+    logged = commands.add_parser(
+        "logs", help="print the newest lines of a world's, a service's or the control plane's log"
+    )
+    logged.add_argument(
+        "name", help=f"a world's save name, a service's name ({', '.join(SERVICES)}), or {CONTROL_PLANE}"
+    )
+    logged.add_argument(
+        "--lines", type=int, default=LOG_LINES, help=f"how many lines, 1 to 1000; {LOG_LINES} by default"
+    )
+    logged.add_argument("--world", action="store_true", help="name a world, even one named as a service is")
     imported = commands.add_parser(
         "import", help="keep a 1.0+ save from the install folder as a backup of a world, and restore it"
     )
@@ -51,7 +66,11 @@ def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> int:
         "--disconnect-players", action="store_true", help="apply even where it restarts a world players may be in"
     )
     commands.add_parser("daemon", help="run the control plane; Compose starts it")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> int:
+    args = _parser().parse_args(argv)
     logging.basicConfig(level=logging.INFO, format=filelog.LOG_FORMAT, stream=sys.stderr)
     if args.command == "daemon":
         filelog.attach(layout.CONTROL_LOG_FILE, logging.getLogger())
@@ -59,18 +78,8 @@ def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> int:
     try:
         if args.command == "validate":
             validate(schemas, out)
-        elif args.command == "status":
-            show_status(client.status(layout.CONTROL_SOCKET, schemas), out)
-        elif args.command == "backups":
-            show_backups(client.status(layout.CONTROL_SOCKET, schemas), args.world, out)
-        elif args.command == "restore":
-            kept = client.restore(layout.CONTROL_SOCKET, schemas, args.world, args.backup)
-            print(
-                f"vhd restore: restore {kept['id']} of {kept['world']}'s backup {kept['backup']} is asked for. "
-                "The world's runtime restores it once no players are online, or now with vhd apply "
-                "--disconnect-players; vhd status shows while it waits, and how it ends.",
-                file=out,
-            )
+        elif args.command in ("status", "backups", "logs", "restore"):
+            _ask(args, schemas, out)
         elif args.command == "apply":
             Apply(
                 install=layout.INSTALL,
@@ -105,6 +114,36 @@ def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> int:
         print(f"vhd {args.command}: {printable(str(error))}", file=sys.stderr)
         return 1
     return 0
+
+
+def _ask(args: argparse.Namespace, schemas: Schemas, out: TextIO) -> None:
+    """A command the control API answers."""
+    if args.command == "status":
+        show_status(client.status(layout.CONTROL_SOCKET, schemas), out)
+    elif args.command == "backups":
+        show_backups(client.status(layout.CONTROL_SOCKET, schemas), args.world, out)
+    elif args.command == "logs":
+        for line in client.logs(layout.CONTROL_SOCKET, schemas, log_of(args.name, args.world), args.lines):
+            print(line, file=out)
+    else:
+        kept = client.restore(layout.CONTROL_SOCKET, schemas, args.world, args.backup)
+        print(
+            f"vhd restore: restore {kept['id']} of {kept['world']}'s backup {kept['backup']} is asked for. "
+            "The world's runtime restores it once no players are online, or now with vhd apply "
+            "--disconnect-players; vhd status shows while it waits, and how it ends.",
+            file=out,
+        )
+
+
+def log_of(name: str, world: bool) -> dict[str, str | bool]:
+    """Whose log vhd logs names, as the control API's request names it (contracts/control.logs.schema.json)."""
+    if world:
+        return {"world": name}
+    if name == CONTROL_PLANE:
+        return {"control_plane": True}
+    if name in SERVICES:
+        return {"service": name}
+    return {"world": name}
 
 
 class NoSuchWorld(Exception):

@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from vhd_control.daemon import ActionRefused
 from vhd_control.listeners import MAX_BODY, control_server, status_server
 from vhd_control.naming import child_id
 from vhd_control.status import StatusBook
+from vhd_control.store import Handed
 from vhd_control.test_daemon import BACKUP, PASSWORD, SCHEMAS, Install, reports
 
 REPORT = {"contract": 1, "generation": 1, "world": "Meadowfold", "state": "running", "objects": 10, "players": 2}
@@ -400,3 +402,143 @@ def test_a_fault_taking_a_restore_is_answered_and_logged(
     assert "vhd status shows whether it keeps one" in reply["error"]
     assert any(record.exc_info for record in caplog.records)
     assert control.install.store.load().restores == {}
+
+
+@pytest.fixture
+def logged(control: Control, tmp_path: Path) -> Control:
+    """The control API over an install whose children and control plane have each written a log."""
+    daemon = control.install.daemon
+    daemon.logs_root = tmp_path / "install-logs"
+    daemon.control_log = tmp_path / "control-plane.log"
+    for name in (child_id("Meadowfold"), "intake"):
+        (daemon.logs_root / name).mkdir(parents=True)
+        (daemon.logs_root / name / "child.log").write_text(f"{name} 1\n{name} 2\n{name} 3\n")
+    daemon.control_log.write_text("control 1\ncontrol 2\n")
+    return control
+
+
+def get(control: Control, target: str) -> tuple[int, dict[str, Any]]:
+    connection = client._UnixConnection(control.path)
+    try:
+        connection.request("GET", target)
+        response = connection.getresponse()
+        return response.status, json.loads(response.read() or b"{}")
+    finally:
+        connection.close()
+
+
+def test_a_worlds_newest_lines_are_served_in_a_reply_that_keeps_its_contract(logged: Control) -> None:
+    status, reply = get(logged, "/logs?world=Meadowfold&lines=2")
+
+    assert status == http.client.OK
+    assert SCHEMAS.problem("contracts/control.logs-reply.schema.json", reply) is None
+    assert reply["lines"] == [f"{child_id('Meadowfold')} 2", f"{child_id('Meadowfold')} 3"]
+
+
+def test_vhds_client_reads_a_services_log_and_the_control_planes(logged: Control) -> None:
+    assert client.logs(logged.path, SCHEMAS, {"service": "intake"}, 1) == ["intake 3"]
+    assert client.logs(logged.path, SCHEMAS, {"control_plane": True}, 5) == ["control 1", "control 2"]
+
+
+def test_a_child_with_no_log_yet_has_no_lines(logged: Control) -> None:
+    assert client.logs(logged.path, SCHEMAS, {"world": "Ashwake"}, 10) == []
+    assert client.logs(logged.path, SCHEMAS, {"service": "database"}, 10) == []
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/logs?world=Meadowfold&lines=1001",
+        "/logs?world=Meadowfold&lines=0",
+        "/logs?world=Meadowfold&lines=ten",
+        "/logs?world=Meadowfold",
+        "/logs?lines=10",
+        "/logs?world=Meadowfold&service=intake&lines=10",
+        "/logs?world=Meadowfold&world=Ashwake&lines=10",
+        "/logs?service=broker&lines=10",
+        "/logs?control_plane=yes&lines=10",
+        "/logs?world=..%2Fintake&lines=10",
+        "/logs?world=Meadowfold&lines=10&follow=true",
+        "/logs",
+    ],
+)
+def test_a_query_that_breaks_the_contract_is_refused(logged: Control, target: str) -> None:
+    status, reply = get(logged, target)
+
+    assert status == http.client.BAD_REQUEST
+    assert reply["error"]
+
+
+def test_a_world_the_install_does_not_run_is_a_404_the_client_says_why(logged: Control) -> None:
+    status, _ = get(logged, "/logs?world=Elsewhere&lines=10")
+    assert status == http.client.NOT_FOUND
+    with pytest.raises(client.Refused, match="runs no world Elsewhere"):
+        client.logs(logged.path, SCHEMAS, {"world": "Elsewhere"}, 10)
+
+
+def test_a_service_the_install_does_not_run_is_a_404(logged: Control, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A state a release before the data layer left: its generation names no service.
+    state = logged.install.store.load()
+    assert state.generation is not None
+    state.generation = replace(state.generation, services={})
+    monkeypatch.setattr(logged.install.daemon.store, "load", lambda: state)
+
+    status, reply = get(logged, "/logs?service=intake&lines=10")
+    assert status == http.client.NOT_FOUND
+    assert reply["error"] == "the install runs no service intake"
+
+
+def test_before_the_first_generation_only_the_control_planes_log_is_served(logged: Control) -> None:
+    for path in logged.install.volume.iterdir():
+        if path.is_file() and not path.name.startswith("."):
+            path.unlink()
+
+    assert get(logged, "/logs?world=Meadowfold&lines=10")[0] == http.client.SERVICE_UNAVAILABLE
+    assert client.logs(logged.path, SCHEMAS, {"control_plane": True}, 1) == ["control 2"]
+
+
+def test_the_query_is_read_as_the_contracts_document() -> None:
+    read = listeners.logs_request("world=Mead%20owfold&lines=20")
+    assert read == {"contract": 1, "world": "Mead owfold", "lines": 20}
+    assert listeners.logs_request("control_plane=true&lines=1") == {"contract": 1, "control_plane": True, "lines": 1}
+    assert listeners.logs_request("lines=1234567") == {"contract": 1, "lines": "1234567"}
+    assert listeners.logs_request("lines=1&lines=2") == "the query gives lines more than once"
+    assert listeners.logs_request("contract=1&lines=1") == "the query names no contract: GET /logs's is version 1"
+    assert listeners.logs_request("lines=%EF%BC%91") == {"contract": 1, "lines": "\uff11"}
+    assert listeners.logs_request("lines=+5") == {"contract": 1, "lines": " 5"}
+    assert isinstance(listeners.logs_request("world"), str)
+
+
+def test_a_world_the_manifest_dropped_keeps_its_log_until_vhd_apply_removes_it(
+    logged: Control, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = logged.install.store.load()
+    assert state.generation is not None
+    cid = child_id("Meadowfold")
+    state.handed = {cid: Handed(1, state.generation.children[cid])}
+    state.generation = replace(state.generation, children={})
+    monkeypatch.setattr(logged.install.daemon.store, "load", lambda: state)
+
+    assert client.logs(logged.path, SCHEMAS, {"world": "Meadowfold"}, 1) == [f"{cid} 3"]
+
+
+def test_a_log_that_cannot_be_read_is_a_500_that_says_why(logged: Control) -> None:
+    folder = logged.install.daemon.logs_root / "intake"
+    (folder / "child.log").unlink()
+    (folder / "child.log").mkdir()
+
+    status, reply = get(logged, "/logs?service=intake&lines=1")
+    assert status == http.client.INTERNAL_SERVER_ERROR
+    assert reply["error"] == "the log could not be read: Is a directory"
+
+
+def test_a_line_that_is_not_ascii_is_sent_as_utf_8(logged: Control) -> None:
+    (logged.install.daemon.logs_root / "intake" / "child.log").write_text("Hugin sagði: ᚺ\n")
+
+    connection = client._UnixConnection(logged.path)
+    try:
+        connection.request("GET", "/logs?service=intake&lines=1")
+        body = connection.getresponse().read()
+    finally:
+        connection.close()
+    assert "Hugin sagði: ᚺ".encode() in body
