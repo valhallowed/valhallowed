@@ -39,6 +39,26 @@
       "description": "Intake only: telemetry events dropped since it started, because they broke the events contract or the database was unavailable.",
       "type": "integer",
       "minimum": 0
+    },
+    "issued": {
+      "description": "Broker only: commands it created since it started.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "ran": {
+      "description": "Broker only: commands its worlds reported they ran, since it started.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "refused": {
+      "description": "Broker only: requests it refused at issue, and commands its worlds reported they refused, since it started.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "expired": {
+      "description": "Broker only: commands that expired before any world was handed them, since it started.",
+      "type": "integer",
+      "minimum": 0
     }
   },
   "allOf": [
@@ -49,6 +69,10 @@
     {
       "if": { "properties": { "service": { "enum": ["database", "web-map", "broker"] } } },
       "then": { "properties": { "accepted": false, "dropped": false } }
+    },
+    {
+      "if": { "properties": { "service": { "enum": ["database", "intake", "web-map"] } } },
+      "then": { "properties": { "issued": false, "ran": false, "refused": false, "expired": false } }
     }
   ]
 }
