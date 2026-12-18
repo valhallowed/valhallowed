@@ -278,7 +278,7 @@ def read_record(source: Path, world: str, name: str, contract: Draft202012Valida
     files = cast(list[dict[str, Any]], record["files"])
     seen: set[str] = set()
     for file in files:
-        # The contract's pattern also lets a name end in a newline, as Python's $ matches before one.
+        # The contract allows the same names; checked here too, since they become paths in the saves folder.
         if not SAVE_FILE.fullmatch(file["name"]):
             raise RestoreFailed(f"backup {name}'s record lists a file that is no part of a save")
         if file["name"] in seen:

@@ -572,6 +572,33 @@ def test_remembers_the_count_while_running(world: World) -> None:
     assert json.loads(world.paths.last_objects.read_text()) == {"world": "Meadowfold", "objects": 54}
 
 
+def test_a_count_that_cannot_be_recorded_leaves_the_world_running_and_is_tried_again(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    write_whole = backups.write_whole
+    failing = [True]
+
+    def full(path: Path, text: str, temporary: Path) -> None:
+        if path == world.paths.last_objects and failing[0]:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        write_whole(path, text, temporary)
+
+    monkeypatch.setattr(backups, "write_whole", full)
+    world.generation()
+    sup = world.supervisor()
+    world.time.at(30, lambda: world.plugin_reports(29))
+    world.time.at(40, lambda: world.plugin_reports(54))
+    world.time.at(45, lambda: failing.__setitem__(0, False))
+    world.time.at(50, lambda: world.plugin_reports(54))
+    world.stop_at(60, sup)
+
+    with caplog.at_level(logging.ERROR, logger="vhd_runtime.supervisor"):
+        assert sup.run() == 0
+    assert world.process.signals == [signal.SIGINT]
+    assert json.loads(world.paths.last_objects.read_text()) == {"world": "Meadowfold", "objects": 54}
+    assert len([r for r in caplog.records if "object count" in r.getMessage()]) == 1
+
+
 def test_the_plugin_finds_its_map_export_directory_at_launch(world: World) -> None:
     world.generation()
     sup = world.supervisor()

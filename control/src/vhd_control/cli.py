@@ -23,9 +23,7 @@ from vhd_control.text import printable
 from vhd_control.transfer import Refused as TransferRefused
 from vhd_control.transfer import Transfer
 
-# vhd logs: the names that are not a world's, and how many lines by default.
-SERVICES = layout.SERVICES
-CONTROL_PLANE = layout.CONTROL_PLANE
+# How many lines vhd logs gives by default.
 LOG_LINES = 100
 
 
@@ -43,7 +41,7 @@ def _parser() -> argparse.ArgumentParser:
         "logs", help="print the newest lines of a world's, a service's or the control plane's log"
     )
     logged.add_argument(
-        "name", help=f"a world's save name, a service's name ({', '.join(SERVICES)}), or {CONTROL_PLANE}"
+        "name", help=f"a world's save name, a service's name ({', '.join(layout.SERVICES)}), or {layout.CONTROL_PLANE}"
     )
     logged.add_argument(
         "--lines", type=int, default=LOG_LINES, help=f"how many lines, 1 to 1000; {LOG_LINES} by default"
@@ -139,9 +137,9 @@ def log_of(name: str, world: bool) -> dict[str, str | bool]:
     """Whose log vhd logs names, as the control API's request names it (contracts/control.logs.schema.json)."""
     if world:
         return {"world": name}
-    if name == CONTROL_PLANE:
+    if name == layout.CONTROL_PLANE:
         return {"control_plane": True}
-    if name in SERVICES:
+    if name in layout.SERVICES:
         return {"service": name}
     return {"world": name}
 

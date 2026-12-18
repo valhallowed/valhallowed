@@ -290,6 +290,7 @@ class Supervisor:
     _stop: bool = field(default=False, init=False)
     _problem: str | None = field(default=None, init=False)
     _remembered: int | None = field(default=None, init=False)
+    _remember_failing: bool = field(default=False, init=False)
     # The newest write of the world status file, and when the supervisor first saw it.
     _world_stamp: tuple[int, int] | None = field(default=None, init=False)
     _world_seen: float = field(default=0.0, init=False)
@@ -535,7 +536,7 @@ class Supervisor:
             if state in (State.LOADING, State.UNVERIFIED) and fresh is not None:
                 state, reason = self._on_report(process, generation.world, fresh.objects, save_existed)
             if state is State.RUNNING and fresh is not None:
-                self._remember_objects(generation.world, fresh.objects)
+                self._observe_objects(generation.world, fresh.objects)
             elif state is State.LOADING and self.clock.now() - launched > LOAD_TIMEOUT_S:
                 state, reason = self._on_load_timeout(process, generation.world, save_existed)
             judging = self._judging
@@ -771,6 +772,24 @@ class Supervisor:
         objects = record.get("objects") if isinstance(record, dict) and record.get("world") == world else None
         return objects if isinstance(objects, int) and objects >= 0 else None
 
+    def _observe_objects(self, world: str, objects: int) -> None:
+        """A running world's count, recorded as an observation: a data volume that cannot take it
+        leaves the world running, and each pass tries again. Until a write succeeds, world truth
+        judges the next load by the older count, which may be lower or higher than the world's.
+        A restore's own records fail it instead."""
+        try:
+            self._remember_objects(world, objects)
+        except OSError as error:
+            if not self._remember_failing:
+                _log.error(
+                    "cannot record the world's object count in the data volume, so the next load is judged by "
+                    "the older one: %s",
+                    error.strerror or error,
+                )
+            self._remember_failing = True
+            return
+        self._remember_failing = False
+
     def _remember_objects(self, world: str, objects: int) -> None:
         if objects == self._remembered:
             return
@@ -842,6 +861,11 @@ class Supervisor:
             self._settle(self._tending, generation)
         self._settle(self._tend(generation), generation)
 
+    def _back_off(self, now: float, generation: Generation) -> None:
+        """Try the backups again after a wait that doubles with each failure, to the interval."""
+        self._next_backup = now + self._retry_s
+        self._retry_s = min(self._retry_s * 2, generation.backups.every_s)
+
     def _settle(self, tending: Future[backups.Tended], generation: Generation) -> None:
         """Take in a finished turn, waiting for one still under way. A turn that raised costs the
         world its backups, never the world itself."""
@@ -849,16 +873,13 @@ class Supervisor:
         now = self.clock.now()
         try:
             tended = tending.result()
-        except OSError as error:
-            self._backup_failed(f"cannot list the world's backups folder: {error.strerror or error}")
-            self._next_backup = now + self._retry_s
-            self._retry_s = min(self._retry_s * 2, generation.backups.every_s)
-            return
         # A backup is never a reason to stop the world.
         except Exception as error:
-            self._backup_failed(f"backups stopped on an unexpected error: {type(error).__name__}: {error}")
-            self._next_backup = now + self._retry_s
-            self._retry_s = min(self._retry_s * 2, generation.backups.every_s)
+            if isinstance(error, OSError):
+                self._backup_failed(f"cannot list the world's backups folder: {error.strerror or error}")
+            else:
+                self._backup_failed(f"backups stopped on an unexpected error: {type(error).__name__}: {error}")
+            self._back_off(now, generation)
             return
         self._starting = False
         self._backup_names = tended.names
@@ -877,8 +898,7 @@ class Supervisor:
         else:
             self._backup_failed(tended.failure)
         if tended.take_failed:
-            self._next_backup = now + self._retry_s
-            self._retry_s = min(self._retry_s * 2, generation.backups.every_s)
+            self._back_off(now, generation)
             return
         self._retry_s = BACKUP_RETRY_S
         # Taken now, the interval governs the next; otherwise look again a little later.

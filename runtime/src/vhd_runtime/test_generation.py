@@ -12,6 +12,7 @@ from vhd_runtime.generation import (
     Reader,
     Restore,
     Updates,
+    _ecma,
     validator,
 )
 
@@ -201,3 +202,29 @@ def test_refuses_a_mount_of_the_whole_generations_volume(tmp_path: Path) -> None
     (tmp_path / "world-ashwake-1a2b3c").mkdir()
     with pytest.raises(InvalidGeneration, match="other worlds"):
         Reader(tmp_path, CONTRACTS).read()
+
+
+def test_a_world_name_ending_in_a_newline_is_refused(tmp_path: Path) -> None:
+    """The contract's $ is the end of the name: Python's would also match before a final newline."""
+    write(tmp_path, "generation.json", {**MINIMAL, "world": {"name": "Meadowfold\n", "port": 2456}})
+    with pytest.raises(InvalidGeneration, match="does not match"):
+        Reader(tmp_path, CONTRACTS).read()
+
+
+@pytest.mark.parametrize(
+    ("pattern", "python"),
+    [
+        ("^a$", "^a\\Z"),
+        ("^/(?:x(?:/|$))+$", "^/(?:x(?:/|\\Z))+\\Z"),
+        ("^[$]$", "^[$]\\Z"),
+        ("^\\$$", "^\\$\\Z"),
+        ("[<>]", "[<>]"),
+        ("^[]$]$", "^[]$]\\Z"),
+        ("^[^]$]$", "^[^]$]\\Z"),
+        ("^[^]x$]$", "^[^]x$]\\Z"),
+        ("[$", "[$"),
+        ("[^", "[^"),
+    ],
+)
+def test_a_pattern_s_dollar_outside_a_class_and_unescaped_is_the_end_of_the_string(pattern: str, python: str) -> None:
+    assert _ecma(pattern) == python

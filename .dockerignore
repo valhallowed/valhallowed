@@ -21,6 +21,7 @@ web-map/dist/
 !runtime/src/vhd_runtime/
 runtime/src/vhd_runtime/test_*.py
 runtime/src/vhd_runtime/__pycache__/
+runtime/src/vhd_runtime/saves/
 !images/control-plane/NOTICE
 !images/data-layer/NOTICE
 !images/web-map/NOTICE

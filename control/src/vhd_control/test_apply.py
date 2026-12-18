@@ -923,6 +923,22 @@ def test_the_install_env_quiets_the_orphan_warning_and_keeps_what_was_there(setu
     ]
 
 
+def test_the_install_env_keeps_its_mode(setup: Setup) -> None:
+    env = setup.install / ".env"
+    env.write_text("SECRET_OF_THE_MANAGERS=1\n")
+    env.chmod(0o600)
+    setup.apply()
+    assert env.stat().st_mode & 0o777 == 0o600
+    assert env.read_text().endswith("COMPOSE_IGNORE_ORPHANS=true\n")
+
+
+def test_a_leftover_temporary_env_does_not_stop_the_rewrite(setup: Setup) -> None:
+    (setup.install / ".env.tmp").write_text("left by a run that was killed\n")
+    setup.apply()
+    assert (setup.install / ".env").read_text() == "COMPOSE_IGNORE_ORPHANS=true\n"
+    assert not (setup.install / ".env.tmp").exists()
+
+
 def test_a_server_managers_own_orphan_setting_stands(setup: Setup) -> None:
     (setup.install / ".env").write_text("COMPOSE_IGNORE_ORPHANS=false\n")
     setup.apply()
