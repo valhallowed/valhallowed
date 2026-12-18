@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from vhd_control.manifest import Backups, Commands, InvalidSettings, Limits, Settings, Updates, World, load
+from vhd_control.schemas import _ecma
 from vhd_control.test_daemon import DEFAULT_LIMITS, REPO, SCHEMAS
 from vhd_control.test_reconcile import BACKUPS, COMMANDS, UPDATES
 
@@ -199,3 +200,19 @@ def test_a_world_name_ending_in_a_newline_is_refused(tmp_path: Path) -> None:
     (tmp_path / "manifest.toml").write_text('schema = 1\n\n[world."Meadowfold\\n"]\n')
     with pytest.raises(InvalidSettings, match="does not match"):
         load(tmp_path, SCHEMAS)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "python"),
+    [
+        ("^a$", "^a\\Z"),
+        ("^/(?:x(?:/|$))+$", "^/(?:x(?:/|\\Z))+\\Z"),
+        ("^[$]$", "^[$]\\Z"),
+        ("^\\$$", "^\\$\\Z"),
+        ("[<>]", "[<>]"),
+        ("^[]$]$", "^[]$]\\Z"),
+        ("^[^]$]$", "^[^]$]\\Z"),
+    ],
+)
+def test_a_pattern_s_dollar_outside_a_class_and_unescaped_is_the_end_of_the_string(pattern: str, python: str) -> None:
+    assert _ecma(pattern) == python

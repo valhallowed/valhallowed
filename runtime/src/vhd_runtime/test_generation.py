@@ -12,6 +12,7 @@ from vhd_runtime.generation import (
     Reader,
     Restore,
     Updates,
+    _ecma,
     validator,
 )
 
@@ -208,3 +209,19 @@ def test_a_world_name_ending_in_a_newline_is_refused(tmp_path: Path) -> None:
     write(tmp_path, "generation.json", {**MINIMAL, "world": {"name": "Meadowfold\n", "port": 2456}})
     with pytest.raises(InvalidGeneration, match="does not match"):
         Reader(tmp_path, CONTRACTS).read()
+
+
+@pytest.mark.parametrize(
+    ("pattern", "python"),
+    [
+        ("^a$", "^a\\Z"),
+        ("^/(?:x(?:/|$))+$", "^/(?:x(?:/|\\Z))+\\Z"),
+        ("^[$]$", "^[$]\\Z"),
+        ("^\\$$", "^\\$\\Z"),
+        ("[<>]", "[<>]"),
+        ("^[]$]$", "^[]$]\\Z"),
+        ("^[^]$]$", "^[^]$]\\Z"),
+    ],
+)
+def test_a_pattern_s_dollar_outside_a_class_and_unescaped_is_the_end_of_the_string(pattern: str, python: str) -> None:
+    assert _ecma(pattern) == python
