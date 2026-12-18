@@ -377,8 +377,9 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   `vhd import <world> <path>` runs the game runtime's import action once, in a
   one-off container of its image, to validate the save, read-only, and keep it
   as a backup of its world, which is then restored like any other, and the
-  runtime validates it again before it replaces anything. The action's run is
-  the control plane's validation
+  runtime validates it again before it replaces anything. Two shorter one-offs
+  of the image come first: one says which user the image runs as, and one makes
+  the world's backups folder. The action's run is the control plane's validation
   of the save (G6), so it runs sandboxed: as the image's own user, with no
   capability, no network, a read-only root, bounded memory and processes, the
   save mounted read-only and only the world's own backups folder writable. The
@@ -412,7 +413,7 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   at its next pass, and a world with no container gets it in its first
   generation. A world that has never started loads an imported save at its first
   start, so no empty world is made first, and a world with no save whose restore
-  did not end done, or whose newest restore's record cannot be read, is held
+  did not end done, or whose newest restore record cannot be read, is held
   rather than started empty, across restarts, until another restore is asked for
   or its data volume is removed, which also removes its installed server, so its
   next start downloads it again. An export, `vhd export <world> [<backup>]`,

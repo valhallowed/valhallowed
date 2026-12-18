@@ -134,7 +134,7 @@ document).
 **Hold** — A game runtime whose game is not running, without a Docker socket
 (G13): after the world failed world truth; while its files are replaced at a
 start, before the game launches; or, for a world with no save whose restore did
-not end done, or whose newest restore's record cannot be read, until another
+not end done, or whose newest restore record cannot be read, until another
 restore is asked for, so no empty world is made in its place.
 
 **Host check** — The control plane's comparison of what the manifest asks for
@@ -249,8 +249,8 @@ world generator samples them.
 defaults into a new generation.
 
 **Record** — Player-authored data such as a map marker or a journal entry.
-Stored by the data layer; never becomes a command. A backup's record and a
-restore's record are files of their own, with entries of their own.
+Stored by the data layer; never becomes a command. A backup record and a
+restore record are files, with entries of their own.
 
 **Registry** — The public image store VHD publishes to: GHCR (G10). The line
 between building VHD and running it.
