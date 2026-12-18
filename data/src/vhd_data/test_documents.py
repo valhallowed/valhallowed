@@ -108,5 +108,19 @@ def test_a_dollar_inside_a_pattern_is_the_end_of_the_string_too() -> None:
     worlds = validator(CONTRACTS / "web-map.generation.schema.json", "world")
     assert worlds.is_valid({"name": "Meadowfold", "map_export": "/srv/map"})
     assert not worlds.is_valid({"name": "Meadowfold", "map_export": "/srv/map\n"})
-    assert _ecma("^a(?:/|$)[$]\\$x$") == "^a(?:/|\\Z)[$]\\$x\\Z"
-    assert _ecma("^[]$][^]$]$") == "^[]$][^]$]\\Z"
+
+
+@pytest.mark.parametrize(
+    ("pattern", "python"),
+    [
+        ("^a(?:/|$)[$]\\$x$", "^a(?:/|\\Z)[$]\\$x\\Z"),
+        ("^[]$]$", "^[]$]\\Z"),
+        ("^[^]$]$", "^[^]$]\\Z"),
+        ("^[^]x$]$", "^[^]x$]\\Z"),
+        ("[$", "[$"),
+        ("[^", "[^"),
+        ("[<>]", "[<>]"),
+    ],
+)
+def test_a_pattern_s_dollar_outside_a_class_and_unescaped_is_the_end_of_the_string(pattern: str, python: str) -> None:
+    assert _ecma(pattern) == python
