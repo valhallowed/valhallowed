@@ -8,7 +8,7 @@ import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +43,13 @@ WEB_MAP_PASSWORD = "Zk3Qp8Vr1Lx6Tn2Wc9Hb4Yd7Fj0GmSaX"
 NEW_INTAKE_PASSWORD = "N3wPassw0rdN3wPassw0rdN3wPassw0r"
 NEW_WEB_MAP_PASSWORD = "Mw5Ds2Kc8Rn1Bx7Tq4Lv9Hj3Fy6GpZaE"
 BROKER_PASSWORD = "Bq4Xn7Ws2Kd9Lm5Rt8Vy1Hc6Fj3GpZaE"
+SETTINGS_ON: dict[str, Any] = {
+    "enabled": True,
+    "world_per_minute": 60,
+    "player_per_minute": 10,
+    "expire_after_s": 60,
+    "verbs": {"teleport": True},
+}
 
 
 def _free_port() -> int:
@@ -235,6 +242,123 @@ def present(running: Running, world: str, players: list[str]) -> None:
                 "INSERT INTO position (session_id, player_id, at, x, y, z) VALUES (%s, %s, now(), 0, 0, 0)",
                 (session, player),
             )
+
+
+def telemetry_row(
+    running: Running, world: str, player: str, *, joined: bool = True, seen_s_ago: int = 0, session: str | None = None
+) -> str:
+    """player's presence and position in world's session, a new one unless named, the position
+    received seen_s_ago seconds ago by the database's clock. Returns the session's id."""
+    with running.owner() as connection, connection.transaction():
+        if session is None:
+            world_id = connection.execute(
+                "INSERT INTO world (name) VALUES (%s) "
+                "ON CONFLICT (name) DO UPDATE SET name = excluded.name RETURNING id",
+                (world,),
+            ).fetchone()[0]  # type: ignore[index]
+            session = str(uuid.uuid4())
+            connection.execute("INSERT INTO session (id, world_id) VALUES (%s, %s)", (session, world_id))
+        connection.execute("INSERT INTO player (id, seen_at) VALUES (%s, now()) ON CONFLICT (id) DO NOTHING", (player,))
+        connection.execute(
+            "INSERT INTO position (session_id, player_id, at, x, y, z, received_at) "
+            "VALUES (%s, %s, now() - make_interval(secs => %s), 0, 0, 0, now() - make_interval(secs => %s))",
+            (session, player, seen_s_ago, seen_s_ago),
+        )
+        connection.execute(
+            "INSERT INTO presence (session_id, player_id, joined, at) VALUES (%s, %s, %s, now())",
+            (session, player, joined),
+        )
+        return session
+
+
+def is_present(running: Running, world: str, player: str) -> bool:
+    with broker_connection(running) as connection:
+        found = connection.execute(
+            "SELECT 1 FROM present_player WHERE world = %s AND player = %s", (world, player)
+        ).fetchone()
+        return found is not None
+
+
+def test_present_players_follow_the_live_rule_with_their_ids(running: Running) -> None:
+    here, left, gone = "Steam_76561190000000811", "Steam_76561190000000812", "Steam_76561190000000813"
+    session = telemetry_row(running, "Presence", here)
+    telemetry_row(running, "Presence", left, joined=False, session=session)
+    assert is_present(running, "Presence", here)
+    # A leave newer than the player's latest position: not present.
+    assert not is_present(running, "Presence", left)
+    # Present in one world is not present in another.
+    assert not is_present(running, "Elsewhere", here)
+    # An older session: the newest session has the player no more.
+    telemetry_row(running, "Older", gone)
+    telemetry_row(running, "Older", here)
+    assert not is_present(running, "Older", gone)
+    assert is_present(running, "Older", here)
+
+
+def test_a_player_is_present_while_seen_within_three_position_intervals(running: Running) -> None:
+    recent, stale = "Steam_76561190000000821", "Steam_76561190000000822"
+    session = telemetry_row(running, "Window", recent, seen_s_ago=80)
+    telemetry_row(running, "Window", stale, seen_s_ago=100, session=session)
+    assert is_present(running, "Window", recent)
+    assert not is_present(running, "Window", stale)
+
+
+def test_the_brokers_window_is_the_web_maps() -> None:
+    view = (Path(schema.__file__).parent / "migrations" / "003_command.sql").read_text()
+    web_map = Path(__file__).resolve().parents[3] / "web-map" / "src" / "server" / "players.ts"
+    assert "now() - interval '90 seconds'" in view
+    if web_map.exists():
+        assert "export const LIVE_WINDOW_S = 90;" in web_map.read_text()
+
+
+def test_a_command_is_due_until_its_expiry_and_expires_at_it(running: Running) -> None:
+    world, player = "Boundary", "Steam_76561190000000831"
+    present(running, world, [player])
+    ledger = Ledger(lambda: broker_connection(running))
+    rules = Rules(ledger, CONTRACTS)
+    at = datetime.now(UTC).replace(microsecond=0)
+    body = {"contract": 1, "issuer": {"kind": "player", "player": player}, "verb": "banner", "args": {"text": "Hi."}}
+    key = rules.issue(world, json.dumps(body).encode(), SETTINGS_ON, at)["command"]["key"]
+
+    expiry = at + timedelta(seconds=SETTINGS_ON["expire_after_s"])
+    assert ledger.due(world, expiry - timedelta(seconds=1), 10)
+    assert ledger.due(world, expiry, 10) == []
+    assert ledger.expire(expiry) == 1
+    row = ledger.find(key)
+    assert row is not None and (row.state, row.reason) == ("expired", "expired")
+
+
+def test_a_handed_command_is_never_expired_and_its_late_outcome_is_recorded(running: Running) -> None:
+    world, player = "Late", "Steam_76561190000000841"
+    present(running, world, [player])
+    ledger = Ledger(lambda: broker_connection(running))
+    rules = Rules(ledger, CONTRACTS)
+    at = datetime.now(UTC).replace(microsecond=0)
+    body = {"contract": 1, "issuer": {"kind": "player", "player": player}, "verb": "banner", "args": {"text": "Hi."}}
+    key = rules.issue(world, json.dumps(body).encode(), SETTINGS_ON, at)["command"]["key"]
+    rules.poll(world, at)
+    later = at + timedelta(minutes=5)
+
+    rules.sweep(later)
+    assert rules.poll(world, later)["commands"] == []
+    report = json.dumps({"contract": 1, "key": key, "outcome": "ran"}).encode()
+    assert rules.outcome(world, report, later) == (204, None)
+    row = ledger.find(key)
+    assert row is not None and row.state == "ran"
+
+
+def test_the_broker_signs_in_again_after_the_database_drops_it(running: Running) -> None:
+    ledger = Ledger(lambda: broker_connection(running))
+    assert ledger.requests_since("Steam_76561190000000851", datetime.now(UTC)) == 0
+    with running.owner() as connection:
+        connection.execute(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE usename = 'broker' AND pid <> pg_backend_pid()"
+        )
+        connection.commit()
+
+    # A read tries once more on a new connection.
+    assert ledger.requests_since("Steam_76561190000000851", datetime.now(UTC)) == 0
 
 
 @COMMAND_SESSIONS
