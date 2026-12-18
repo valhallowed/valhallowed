@@ -88,13 +88,23 @@ docker compose run --rm vhd export <save name> [<backup>]
 It lands in `exports/<save name>/<time>/`, in the layout the game reads, with
 `<time>` the export's own time in UTC.
 
+## Logs
+
+Each world, each data-layer service and the control plane keep a log of their
+own, as well as the one Docker keeps, of at most 16 MiB each.
+`vhd logs <save name>` prints a world's newest 100 lines, or as many as
+`--lines` says, up to 1000. `vhd logs intake`, `database`, `web-map` or
+`control-plane` prints that service's or the control plane's. A world whose
+save name is a service's, such as `intake`, is reached with `--world`.
+
 ## A held world
 
 `vhd status` shows a world as `held`, with the reason, when it fails world truth:
 it loaded empty where it held objects or had a save, or the plugin never reported
 a world that held objects before. A world with nothing to lose runs `unverified`
 instead. The game stops before its first autosave, so nothing empty is saved over the
-real world. A restart checks the world again, so fix the cause first. `docker ps`
+real world. A restart checks the world again, so fix the cause first:
+`vhd logs <save name>` shows what the world's runtime saw. `docker ps`
 names each world's container, and `docker volume ls` its data volume.
 
 - **After a game update the plugin cannot load on:** download the `compose.yaml`
