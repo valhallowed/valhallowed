@@ -259,7 +259,7 @@ def test_a_limit_change_recreates_only_its_world_and_restarts_it_only_when_confi
 def test_each_world_gets_its_map_export_directory_made_by_the_runtime_image_and_user(setup: Setup) -> None:
     setup.apply()
 
-    # Each world's volume and directory, the logs volume and one run for every world's log folder,
+    # Each world's volume and directory, the logs volume and one run for every child's log folder,
     # then one run for every world's backup folder.
     assert [args[0] for args in setup.docker.prepared] == ["volume", "run", "volume", "run", "volume", "run", "run"]
     # Before Compose runs, which cannot mount a subpath that is not there.
@@ -320,7 +320,7 @@ def test_a_removed_world_gets_no_volume_and_no_map_export_directory(setup: Setup
     assert len([args for args in setup.docker.prepared if args[0] == "run"]) == 3
 
 
-def test_one_run_makes_every_worlds_log_folder_as_the_runtime_user_in_the_logs_volume(setup: Setup) -> None:
+def test_one_run_makes_every_childs_log_folder_as_the_runtime_user_in_the_logs_volume(setup: Setup) -> None:
     setup.apply()
 
     assert [
@@ -333,7 +333,8 @@ def test_one_run_makes_every_worlds_log_folder_as_the_runtime_user_in_the_logs_v
         "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "mkdir",
         "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
         "--volume", "valhallowed_logs:/logs",
-        IMAGES["game-runtime"], "-p", "-m", "755", "/logs", f"/logs/{ASHWAKE}", f"/logs/{MEADOWFOLD}",
+        IMAGES["game-runtime"], "-p", "-m", "755", "/logs",
+        "/logs/database", "/logs/intake", "/logs/web-map", f"/logs/{ASHWAKE}", f"/logs/{MEADOWFOLD}",
     ]  # fmt: skip
 
 
@@ -346,22 +347,37 @@ def test_the_log_folder_container_runs_even_with_no_world(setup: Setup) -> None:
     Apply(
         install=setup.install, generations=setup.volume, control_dir=setup.control, schemas=SCHEMAS,
         docker=setup.docker, status=setup.status, hostname="c0ffee", out=setup.out,
-    )._make_log_folders(host, replace(generation, children={}))  # fmt: skip
+    )._make_log_folders(host, replace(generation, children={}, services={}))  # fmt: skip
 
     (run,) = [args for args in setup.docker.prepared if args[0] == "run"]
     assert run[-5:] == [IMAGES["game-runtime"], "-p", "-m", "755", "/logs"]
 
 
-def test_each_world_mounts_only_its_own_log_folder_and_the_control_plane_reads_them_all(setup: Setup) -> None:
+def test_the_services_log_folders_are_made_with_no_world(setup: Setup) -> None:
+    setup.apply()
+    setup.docker.prepared.clear()
+    host = inspect_host(setup.docker, "c0ffee", setup.install, "apply")
+    generation = reconcile(load(setup.install, SCHEMAS), None)
+
+    Apply(
+        install=setup.install, generations=setup.volume, control_dir=setup.control, schemas=SCHEMAS,
+        docker=setup.docker, status=setup.status, hostname="c0ffee", out=setup.out,
+    )._make_log_folders(host, replace(generation, children={}))  # fmt: skip
+
+    (run,) = [args for args in setup.docker.prepared if args[0] == "run"]
+    assert run[-4:] == ["/logs", "/logs/database", "/logs/intake", "/logs/web-map"]
+
+
+def test_each_child_mounts_only_its_own_log_folder_and_the_control_plane_reads_them_all(setup: Setup) -> None:
     setup.apply()
     rendered = setup.rendered()
     services = rendered["services"]
 
-    for cid in (MEADOWFOLD, ASHWAKE):
-        mounts = [v for v in services[cid]["volumes"] if v.get("source") == "logs"]
-        assert mounts == [{"type": "volume", "source": "logs", "target": "/logs", "volume": {"subpath": cid}}]
+    for name in (MEADOWFOLD, ASHWAKE, "database", "intake", "web-map"):
+        mounts = [v for v in services[name]["volumes"] if v.get("source") == "logs"]
+        assert mounts == [{"type": "volume", "source": "logs", "target": "/logs", "volume": {"subpath": name}}]
     readers = {name: v for name, s in services.items() for v in s.get("volumes", []) if v.get("source") == "logs"}
-    assert set(readers) == {MEADOWFOLD, ASHWAKE, "control-plane"}
+    assert set(readers) == {MEADOWFOLD, ASHWAKE, "database", "intake", "web-map", "control-plane"}
     assert readers["control-plane"] == {
         "type": "volume", "source": "logs", "target": "/install-logs", "read_only": True,
     }  # fmt: skip
@@ -370,7 +386,7 @@ def test_each_world_mounts_only_its_own_log_folder_and_the_control_plane_reads_t
 
 def test_a_log_folder_that_cannot_be_made_refuses_the_apply_before_anything_changes(setup: Setup) -> None:
     setup.docker.fail_logs = True
-    with pytest.raises(Refused, match=r"could not make the worlds' log folders.*apply again"):
+    with pytest.raises(Refused, match=r"could not make the log folders.*apply again"):
         setup.apply()
 
     assert setup.docker.streamed == []
