@@ -33,6 +33,10 @@ if [[ $pin == --pin ]]; then
   # A line that no longer ends in its ref would be left unpinned without a word.
   # Listed by a command of its own, so a failure to list stops the script.
   listed=$("$root/scripts/install-images.sh" "$out")
+  if [[ -z $listed ]]; then
+    echo "render-install: $out lists no images in x-vhd after pinning" >&2
+    exit 1
+  fi
   mapfile -t pinned <<< "$listed"
   if [[ ${#pinned[@]} -ne ${#refs[@]} ]]; then
     echo "render-install: $out lists ${#pinned[@]} images after pinning, not ${#refs[@]}" >&2
