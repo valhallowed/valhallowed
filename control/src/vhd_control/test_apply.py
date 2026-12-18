@@ -932,6 +932,13 @@ def test_the_install_env_keeps_its_mode(setup: Setup) -> None:
     assert env.read_text().endswith("COMPOSE_IGNORE_ORPHANS=true\n")
 
 
+def test_a_leftover_temporary_env_does_not_stop_the_rewrite(setup: Setup) -> None:
+    (setup.install / ".env.tmp").write_text("left by a run that was killed\n")
+    setup.apply()
+    assert (setup.install / ".env").read_text() == "COMPOSE_IGNORE_ORPHANS=true\n"
+    assert not (setup.install / ".env.tmp").exists()
+
+
 def test_a_server_managers_own_orphan_setting_stands(setup: Setup) -> None:
     (setup.install / ".env").write_text("COMPOSE_IGNORE_ORPHANS=false\n")
     setup.apply()

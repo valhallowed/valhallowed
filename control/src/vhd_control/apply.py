@@ -171,8 +171,8 @@ class Apply:
                 ) from error
 
     def _create_volume(self, host: Host, name: str) -> str:
-        """Create the install's volume name, with Compose's labels, so Compose takes it as its own;
-        its full name. Safe to repeat."""
+        """Create the install's volume called name, with Compose's labels so Compose takes it as its
+        own, and return its full name. Safe to repeat."""
         volume = f"{host.project}_{name}"
         labels = [f"{PROJECT_LABEL}={host.project}", f"{VOLUME_LABEL}={name}"]
         self.docker.output(["volume", "create", *(f"--label={label}" for label in labels), volume])
