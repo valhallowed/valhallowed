@@ -225,7 +225,7 @@ def test_each_world_runs_under_the_limits_the_manifest_gives_it_or_the_schema_de
     for cid in (MEADOWFOLD, ASHWAKE):
         assert services[cid]["memswap_limit"] == services[cid]["mem_limit"]
     assert (services[ASHWAKE]["mem_limit"], services[ASHWAKE]["cpus"]) == (DEFAULT_LIMITS.memory_b, DEFAULT_LIMITS.cpus)
-    for name in ("control-plane", "database", "intake", "web-map"):
+    for name in ("control-plane", *layout.SERVICES):
         assert "mem_limit" not in services[name]
         assert "memswap_limit" not in services[name]
         assert "cpus" not in services[name]
