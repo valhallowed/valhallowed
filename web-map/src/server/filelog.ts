@@ -188,6 +188,9 @@ export class FileLog {
         const lost = batch.length - progress.written;
         this.dropped += counted > 0 ? lost - 1 + counted : lost;
         this.retryAt = this.now() + RETRY_MS;
+        // The lines queued while it failed are not tried now either: the file is left alone.
+        this.dropped += this.queue.length;
+        this.queue.length = 0;
         await this.drop();
         if (!this.warnedWrite) {
           this.warnedWrite = true;
