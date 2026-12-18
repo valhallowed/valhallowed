@@ -6,7 +6,7 @@
 
 # Named once here; its checksums change with it, and scripts/check-upstream.sh
 # reports a newer LTS release.
-ARG NODE_VERSION=26.15.0
+ARG NODE_VERSION=26.15.1
 
 # Node links libatomic, which the base leaves out.
 FROM vhd-debian AS node
@@ -14,7 +14,7 @@ ARG NODE_VERSION
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libatomic1=14.2.0-19 \
  && rm -rf /var/lib/apt/lists/*
-ADD --checksum=sha256:a531f5c08156828506cb0db029ef0ed4c4411482a2961763bcb1408ff2dbc0c0 \
+ADD --checksum=sha256:1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd \
     https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz /tmp/node.tar.gz
 RUN mkdir /node && tar -xzf /tmp/node.tar.gz -C /node --strip-components=1 && rm /tmp/node.tar.gz
 
@@ -50,7 +50,7 @@ COPY --from=node /node/bin/node /usr/local/bin/node
 # Node's license, which carries the licenses of what it bundles. The RUN above
 # makes its directory: ADD would give one it creates the file's mode, which no
 # one could traverse.
-ADD --checksum=sha256:8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c --chmod=0644 \
+ADD --checksum=sha256:1566d3e45ef9276ddbf693d9eb7e4fa60d25261c13f9feebb800158294d88cc8 --chmod=0644 \
     https://raw.githubusercontent.com/nodejs/node/v${NODE_VERSION}/LICENSE /opt/vhd/licenses/node-LICENSE
 COPY images/web-map/NOTICE /opt/vhd/licenses/NOTICE
 COPY design/fonts/OFL-*.txt /opt/vhd/licenses/
