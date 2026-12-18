@@ -291,7 +291,7 @@ format, change cost and what applies it.
 plane. Not a player.
 
 **Service** — One part of the data layer, run as its own child (G14): intake,
-the database and the web map, later the broker and the chat relay. A system
+the database, the web map and the broker, later the chat relay. A system
 outside VHD, such as a chat service or your own database, is an outside service.
 
 **Session** — One load of a world. The plugin names it at each load, and
