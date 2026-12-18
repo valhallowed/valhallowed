@@ -10,12 +10,14 @@ STATUS_PORT = 9457
 DATABASE = "database"
 INTAKE = "intake"
 WEB_MAP = "web-map"
-SERVICES = (DATABASE, INTAKE, WEB_MAP)
+BROKER = "broker"
+SERVICES = (DATABASE, INTAKE, WEB_MAP, BROKER)
 # Where each service listens on the install network. Only the web map's port is published, on
 # the host port the manifest names (G9).
 DATABASE_PORT = 5432
 INTAKE_PORT = 9458
 WEB_MAP_PORT = 8456
+BROKER_PORT = 9459
 # The directory the plugin writes each world's map export into, in the world's data volume (B12),
 # and where the web map mounts each one read-only, one directory per world (B1). The runtime
 # names the same directory in runtime/src/vhd_runtime/supervisor.py, Paths.map_export.
@@ -31,6 +33,7 @@ LOGS = PurePosixPath("/logs")
 DATABASE_NAME = "vhd"
 INTAKE_ROLE = "intake"
 WEB_MAP_ROLE = "web_map"
+BROKER_ROLE = "broker"
 # The install folder, read-only in the control plane, read-write in vhd.
 INSTALL = Path("/install")
 # The generations volume: one directory per child, which mounts only its own.

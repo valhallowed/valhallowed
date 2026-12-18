@@ -20,10 +20,10 @@ INTAKE = "http://intake:9458/events"
 BACKUPS = Backups(every_s=3600, keep=24, keep_daily=14)
 UPDATES = Updates(policy="when-empty", every_s=900)
 MINIMAL = {
-    "contract": 4,
+    "contract": 5,
     "generation": 4,
     "world": {"name": "Meadowfold", "port": 2456},
-    "plugin": {"status_interval_s": 5, "intake_url": "http://intake:9458/events"},
+    "plugin": {"status_interval_s": 5, "intake_url": "http://intake:9458/events", "broker_url": "http://broker:9459/"},
     "backups": {"every_s": 3600, "keep": 24, "keep_daily": 14},
     "updates": {"policy": "when-empty", "every_s": 900},
 }

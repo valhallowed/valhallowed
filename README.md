@@ -93,8 +93,8 @@ It lands in `exports/<save name>/<time>/`, in the layout the game reads, with
 Each world, each data-layer service and the control plane keep a log of their
 own, as well as the one Docker keeps, of at most 16 MiB each.
 `vhd logs <save name>` prints a world's newest 100 lines, or as many as
-`--lines` says, up to 1000. `vhd logs intake`, `database`, `web-map` or
-`control-plane` prints that service's or the control plane's. A world whose
+`--lines` says, up to 1000. `vhd logs intake`, `database`, `web-map`, `broker`
+or `control-plane` prints that service's or the control plane's. A world whose
 save name is a service's, such as `intake`, is reached with `--world`.
 
 ## A held world

@@ -17,7 +17,7 @@
 # holding compose.yaml and manifest.toml), ACCEPT_COMMIT (the commit under
 # test), ACCEPT_WORLD_NAME, ACCEPT_WORLD_PORT, ACCEPT_WEB_MAP_PORT (the
 # manifest's), ACCEPT_WORLD, ACCEPT_DATABASE, ACCEPT_INTAKE,
-# ACCEPT_WEB_MAP (container names or ids) and ACCEPT_STATUS (the last vhd
+# ACCEPT_WEB_MAP, ACCEPT_BROKER (container names or ids) and ACCEPT_STATUS (the last vhd
 # status output).
 set -euo pipefail
 
@@ -54,7 +54,7 @@ if [[ -z $control ]]; then
   exit 1
 fi
 declare -A services
-for service in database intake web-map; do
+for service in database intake web-map broker; do
   services[$service]=$(docker ps -q --filter "$label" --filter "label=com.docker.compose.service=$service")
   if [[ -z ${services[$service]} ]]; then
     echo "accept: no $service container is running" >&2
@@ -114,6 +114,7 @@ export ACCEPT_PROJECT=$project ACCEPT_INSTALL=$install ACCEPT_COMMIT=$expected
 export ACCEPT_WORLD_NAME=$world_name ACCEPT_WORLD_PORT=$world_port ACCEPT_WEB_MAP_PORT=$web_map_port
 export ACCEPT_WORLD=$world ACCEPT_STATUS=$status
 export ACCEPT_DATABASE=${services[database]} ACCEPT_INTAKE=${services[intake]} ACCEPT_WEB_MAP=${services[web-map]}
+export ACCEPT_BROKER=${services[broker]}
 
 checks=("$root"/scripts/accept-[0-9][0-9]-*.sh)
 [[ -e ${checks[0]} ]] || { echo "accept: no checks found" >&2; exit 1; }

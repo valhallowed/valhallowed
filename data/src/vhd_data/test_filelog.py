@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from vhd_data import __main__ as entry
-from vhd_data import database, filelog, intake
+from vhd_data import broker, database, filelog, intake
 
 FORMAT = "vhd-intake %(levelname)s %(message)s"
 
@@ -146,7 +146,7 @@ def test_a_file_that_fails_to_write_warns_once_to_standard_error(
     assert capsys.readouterr().err.count("cannot be written") == 1
 
 
-@pytest.mark.parametrize("service", [database.SERVICE, intake.SERVICE])
+@pytest.mark.parametrize("service", [database.SERVICE, intake.SERVICE, broker.SERVICE])
 def test_each_service_writes_its_log_file_in_its_folder(
     service: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -166,6 +166,7 @@ def test_each_service_writes_its_log_file_in_its_folder(
     monkeypatch.setattr(database, "Database", Stub)
     monkeypatch.setattr(database, "Paths", object)
     monkeypatch.setattr(intake, "Intake", Stub)
+    monkeypatch.setattr(broker, "Broker", Stub)
     monkeypatch.setattr(intake, "server", lambda *args: object())
     monkeypatch.setattr(signal, "signal", lambda signum, handler: None)
     started: list[QueueListener] = []

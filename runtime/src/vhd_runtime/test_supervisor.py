@@ -176,10 +176,14 @@ class World:
         if secrets:
             self.secrets(number, password)
         document: dict[str, object] = {
-            "contract": 4,
+            "contract": 5,
             "generation": number,
             "world": {"name": "Meadowfold", "port": 2456},
-            "plugin": {"status_interval_s": 5, "intake_url": "http://intake:9458/events"},
+            "plugin": {
+                "status_interval_s": 5,
+                "intake_url": "http://intake:9458/events",
+                "broker_url": "http://broker:9459/",
+            },
             "backups": {"every_s": every_s, "keep": keep, "keep_daily": keep_daily},
             "updates": {"policy": policy, "every_s": update_every_s},
             "status_url": STATUS_URL,

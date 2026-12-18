@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Broker generation",
+  "description": "B1: the effective configuration of the broker service, as generation.json in its own directory of the generations volume: the worlds it hands commands to, the [commands] settings it holds every issuer to, and where it signs in to the database. The broker adopts a new generation in place, so a [commands] change takes effect without a restart. With commands off it creates no command, and refuses each as switched-off.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "generation", "status_url", "status_interval_s", "database", "worlds", "commands"],
+  "properties": {
+    "contract": {
+      "description": "The version of this contract.",
+      "const": 1
+    },
+    "generation": {
+      "description": "The generation number. A higher number replaces a lower one.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "status_url": {
+      "description": "Where the service reports its status to the control plane.",
+      "$ref": "intake.generation.schema.json#/properties/status_url"
+    },
+    "status_interval_s": {
+      "description": "How often the service reports its status, in seconds.",
+      "$ref": "intake.generation.schema.json#/properties/status_interval_s"
+    },
+    "database": {
+      "description": "Where the broker signs in to the database, as its own role.",
+      "$ref": "database.generation.schema.json#/$defs/address"
+    },
+    "worlds": {
+      "description": "The worlds the broker hands commands to and takes outcomes from, by the Compose service name of each world's container: a request is taken as a world's only from the address Docker's DNS gives that name, as intake takes a batch.",
+      "type": "object",
+      "propertyNames": { "pattern": "^world-[a-z0-9-]{1,63}$" },
+      "additionalProperties": { "$ref": "../schema/manifest.schema.json#/$defs/save_name" }
+    },
+    "commands": {
+      "description": "The manifest's [commands] settings, defaults filled in (schema/manifest.schema.json).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "world_per_minute", "player_per_minute", "expire_after_s", "verbs"],
+      "properties": {
+        "enabled": {
+          "description": "Whether in-game commands run: false refuses every command as switched-off.",
+          "type": "boolean"
+        },
+        "world_per_minute": {
+          "description": "How many commands a world takes each minute, shared by every issuer.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "player_per_minute": {
+          "description": "How many commands a player may issue each minute; never more than world_per_minute.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "expire_after_s": {
+          "description": "How long a command waits to be handed over to its world before it expires, in seconds.",
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 3600
+        },
+        "verbs": {
+          "description": "The switch of each verb above the cosmetic tier, each taking effect only while enabled is true.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["teleport"],
+          "properties": {
+            "teleport": {
+              "description": "Whether a teleport runs.",
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

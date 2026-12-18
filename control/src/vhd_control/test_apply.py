@@ -225,7 +225,7 @@ def test_each_world_runs_under_the_limits_the_manifest_gives_it_or_the_schema_de
     for cid in (MEADOWFOLD, ASHWAKE):
         assert services[cid]["memswap_limit"] == services[cid]["mem_limit"]
     assert (services[ASHWAKE]["mem_limit"], services[ASHWAKE]["cpus"]) == (DEFAULT_LIMITS.memory_b, DEFAULT_LIMITS.cpus)
-    for name in ("control-plane", "database", "intake", "web-map"):
+    for name in ("control-plane", *layout.SERVICES):
         assert "mem_limit" not in services[name]
         assert "memswap_limit" not in services[name]
         assert "cpus" not in services[name]
@@ -334,7 +334,7 @@ def test_one_run_makes_every_childs_log_folder_as_the_runtime_user_in_the_logs_v
         "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
         "--volume", "valhallowed_logs:/logs",
         IMAGES["game-runtime"], "-p", "-m", "755", "/logs",
-        "/logs/database", "/logs/intake", "/logs/web-map", f"/logs/{ASHWAKE}", f"/logs/{MEADOWFOLD}",
+        "/logs/broker", "/logs/database", "/logs/intake", "/logs/web-map", f"/logs/{ASHWAKE}", f"/logs/{MEADOWFOLD}",
     ]  # fmt: skip
 
 
@@ -365,7 +365,7 @@ def test_the_services_log_folders_are_made_with_no_world(setup: Setup) -> None:
     )._make_log_folders(host, replace(generation, children={}))  # fmt: skip
 
     (run,) = [args for args in setup.docker.prepared if args[0] == "run"]
-    assert run[-4:] == ["/logs", "/logs/database", "/logs/intake", "/logs/web-map"]
+    assert run[-5:] == ["/logs", "/logs/broker", "/logs/database", "/logs/intake", "/logs/web-map"]
 
 
 def test_each_child_mounts_only_its_own_log_folder_and_the_control_plane_reads_them_all(setup: Setup) -> None:
@@ -373,11 +373,11 @@ def test_each_child_mounts_only_its_own_log_folder_and_the_control_plane_reads_t
     rendered = setup.rendered()
     services = rendered["services"]
 
-    for name in (MEADOWFOLD, ASHWAKE, "database", "intake", "web-map"):
+    for name in (MEADOWFOLD, ASHWAKE, "database", "intake", "web-map", "broker"):
         mounts = [v for v in services[name]["volumes"] if v.get("source") == "logs"]
         assert mounts == [{"type": "volume", "source": "logs", "target": "/logs", "volume": {"subpath": name}}]
     readers = {name: v for name, s in services.items() for v in s.get("volumes", []) if v.get("source") == "logs"}
-    assert set(readers) == {MEADOWFOLD, ASHWAKE, "database", "intake", "web-map", "control-plane"}
+    assert set(readers) == {MEADOWFOLD, ASHWAKE, "database", "intake", "web-map", "broker", "control-plane"}
     assert readers["control-plane"] == {
         "type": "volume", "source": "logs", "target": "/install-logs", "read_only": True,
     }  # fmt: skip
@@ -485,7 +485,7 @@ def test_the_web_map_mounts_each_worlds_map_export_read_only(setup: Setup) -> No
 def test_the_data_layer_runs_on_the_install_network_alone_with_its_own_documents(setup: Setup) -> None:
     setup.apply()
     services = setup.rendered()["services"]
-    for name in ("database", "intake"):
+    for name in ("database", "intake", "broker"):
         service = services[name]
         assert service["image"] == IMAGES["data-layer"]
         assert service["command"] == [name]
@@ -508,8 +508,8 @@ def test_the_data_layer_runs_on_the_install_network_alone_with_its_own_documents
     } in web_map["volumes"]  # fmt: skip
 
     state = Store(setup.volume).load()
-    assert state.services_applied == {"database": None, "intake": None, "web-map": 8456}
-    for name in ("database", "intake", "web-map"):
+    assert state.services_applied == {"database": None, "intake": None, "web-map": 8456, "broker": None}
+    for name in ("database", "intake", "web-map", "broker"):
         assert state.services[name].number == state.generation.number  # type: ignore[union-attr]
         secrets = json.loads((setup.volume / name / "secrets.json").read_text())
         assert SCHEMAS.problem(f"contracts/{name}.secrets.schema.json", secrets, secret=True) is None
@@ -727,7 +727,7 @@ def test_every_service_on_the_install_network_runs_without_capabilities(setup: S
     setup.apply()
     services = setup.rendered()["services"]
     on_network = [name for name, service in services.items() if layout.INSTALL_NETWORK in service.get("networks", [])]
-    assert len(on_network) == 6
+    assert len(on_network) == 7
     for name in on_network:
         assert services[name]["cap_drop"] == ["ALL"], name
         assert services[name]["security_opt"] == ["no-new-privileges:true"], name

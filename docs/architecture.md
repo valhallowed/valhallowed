@@ -470,9 +470,9 @@ markers and journal entries are records, never commands.
 - **The bundled database is VHD's own build** of PostgreSQL, from the pinned
   Debian snapshot the other images use, so its major version follows Debian's.
   It reads its generation like every child, and nothing configures it outside B1.
-- **One image, a container per service.** The `data-layer` image runs both the
-  database and intake, each as its own child. The web map, in TypeScript (G19),
-  has an image of its own.
+- **One image, a container per service.** The `data-layer` image runs the
+  database, intake and the broker, each as its own child. The web map, in
+  TypeScript (G19), has an image of its own.
 - **World render runs in the web map.** Each world's map export directory,
   `map-export` in the world's data volume, is mounted read-only into the web
   map, which turns a new export into that world's base image and keeps its last
@@ -529,7 +529,10 @@ markers and journal entries are records, never commands.
   whose container sent it, as the control plane's status listener does. No
   child can forge its address on the install network, so worlds hold no token.
 - **The broker creates every command.** It is a data-layer service of its own
-  (G14), from the data-layer image, with its own database role (B4). A
+  (G14), from the data-layer image, with its own database role (B4). It runs
+  whether commands are on or off: its generation carries the `[commands]`
+  settings, which it adopts in place, and a world's generation carries the
+  broker's address for its plugin. A
   command's row is both its place in its world's queue and its audit: who
   issued it, for which world and which player if any, its verb and
   arguments, its idempotency key, when it was issued, handed over and

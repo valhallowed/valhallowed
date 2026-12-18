@@ -21,7 +21,7 @@
     },
     "service": {
       "description": "A data-layer service's log, by the service's name.",
-      "enum": ["database", "intake", "web-map"]
+      "enum": ["database", "intake", "web-map", "broker"]
     },
     "control_plane": {
       "description": "The control plane's own log.",
