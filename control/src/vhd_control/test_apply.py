@@ -3,21 +3,22 @@ import io
 import json
 import shutil
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from vhd_control import client, layout
-from vhd_control.apply import MAKE_BACKUP_FOLDERS, WAIT_TIMEOUT_S, Apply, Refused
+from vhd_control.apply import MAKE_BACKUP_FOLDERS, WAIT_TIMEOUT_S, Apply, Refused, inspect_host
 from vhd_control.daemon import Daemon
 from vhd_control.docker import DockerError
-from vhd_control.manifest import load
+from vhd_control.manifest import Limits, load
 from vhd_control.reconcile import Restore, reconcile
 from vhd_control.render import STOP_GRACE
 from vhd_control.status import StatusBook
 from vhd_control.store import Store
-from vhd_control.test_daemon import ASHWAKE, BACKUP, MEADOWFOLD, PASSWORD, SCHEMAS, TWO_WORLDS
+from vhd_control.test_daemon import ASHWAKE, BACKUP, DEFAULT_LIMITS, MEADOWFOLD, PASSWORD, SCHEMAS, TWO_WORLDS
 
 IMAGES = {
     "control-plane": "ghcr.io/valhallowed/control-plane:0.1.0@sha256:" + "a" * 64,
@@ -40,6 +41,7 @@ class FakeDocker:
         self.compose_after_prepared: list[int] = []
         self.fail_prepare = False
         self.fail_backups = False
+        self.fail_logs = False
         # Images the host lacks.
         self.missing: set[str] = set()
         # How many coming Compose runs fail, and whether the next is interrupted.
@@ -60,6 +62,8 @@ class FakeDocker:
         if args[0] in ("volume", "run"):
             if self.fail_prepare and args[0] == "run":
                 raise DockerError("docker run: mkdir: Permission denied")
+            if self.fail_logs and args[0] == "run" and "mkdir" in args and "-m" in args:
+                raise DockerError("docker run: exited with 1")
             if self.fail_backups and MAKE_BACKUP_FOLDERS in args:
                 raise DockerError("docker run: exited with 1")
             self.prepared.append(args)
@@ -210,14 +214,57 @@ def test_the_rendered_install_mounts_each_world_only_its_own_generation(setup: S
     assert services["web-map"]["ports"] == ["8456:8456"]
 
 
+def test_each_world_runs_under_the_limits_the_manifest_gives_it_or_the_schema_defaults(setup: Setup) -> None:
+    (setup.install / "manifest.toml").write_text(
+        TWO_WORLDS.replace("port = 2456", 'port = 2456\nmemory = "8GiB"\ncpus = 3')
+    )
+    setup.apply()
+    services = setup.rendered()["services"]
+
+    assert (services[MEADOWFOLD]["mem_limit"], services[MEADOWFOLD]["cpus"]) == (8 * 2**30, 3)
+    for cid in (MEADOWFOLD, ASHWAKE):
+        assert services[cid]["memswap_limit"] == services[cid]["mem_limit"]
+    assert (services[ASHWAKE]["mem_limit"], services[ASHWAKE]["cpus"]) == (DEFAULT_LIMITS.memory_b, DEFAULT_LIMITS.cpus)
+    for name in ("control-plane", "database", "intake", "web-map"):
+        assert "mem_limit" not in services[name]
+        assert "memswap_limit" not in services[name]
+        assert "cpus" not in services[name]
+    assert Store(setup.volume).load().limits_applied == {
+        MEADOWFOLD: Limits(8 * 2**30, 3),
+        ASHWAKE: DEFAULT_LIMITS,
+    }
+
+
+def test_a_limit_change_recreates_only_its_world_and_restarts_it_only_when_confirmed(setup: Setup) -> None:
+    setup.apply()
+    ashwake = setup.rendered()["services"][ASHWAKE]
+    setup.docker.running = [MEADOWFOLD, ASHWAKE]
+    setup.players("Meadowfold", 2)
+    setup.players("Ashwake", 0)
+    (setup.install / "manifest.toml").write_text(TWO_WORLDS.replace("port = 2456", 'port = 2456\nmemory = "8GiB"'))
+
+    with pytest.raises(Refused, match=r"restarts Meadowfold \(2 player\(s\)\)"):
+        setup.apply()
+    setup.apply(disconnect_players=True)
+
+    assert setup.rendered()["services"][MEADOWFOLD]["mem_limit"] == 8 * 2**30
+    assert setup.rendered()["services"][ASHWAKE] == ashwake
+    assert not any(ASHWAKE in args for args in setup.docker.streamed if "stop" in args)
+    state = Store(setup.volume).load()
+    assert state.limits_applied is not None
+    assert state.limits_applied[MEADOWFOLD].memory_b == 8 * 2**30
+    assert state.override == {"generation": 2, "worlds": {"Meadowfold": 2}}
+
+
 def test_each_world_gets_its_map_export_directory_made_by_the_runtime_image_and_user(setup: Setup) -> None:
     setup.apply()
 
-    # Each world's volume and directory, then one run for every world's backup folder.
-    assert [args[0] for args in setup.docker.prepared] == ["volume", "run", "volume", "run", "run"]
+    # Each world's volume and directory, the logs volume and one run for every world's log folder,
+    # then one run for every world's backup folder.
+    assert [args[0] for args in setup.docker.prepared] == ["volume", "run", "volume", "run", "volume", "run", "run"]
     # Before Compose runs, which cannot mount a subpath that is not there.
-    assert setup.docker.compose_after_prepared == [5]
-    volumes = [args for args in setup.docker.prepared if args[0] == "volume"]
+    assert setup.docker.compose_after_prepared == [7]
+    volumes = [args for args in setup.docker.prepared if args[0] == "volume" and "logs" not in args[-1]]
     assert volumes == [
         [
             "volume", "create", "--label=com.docker.compose.project=valhallowed",
@@ -225,7 +272,7 @@ def test_each_world_gets_its_map_export_directory_made_by_the_runtime_image_and_
         ]
         for cid in (ASHWAKE, MEADOWFOLD)
     ]  # fmt: skip
-    runs = [args for args in setup.docker.prepared if args[0] == "run" and "mkdir" in args]
+    runs = [args for args in setup.docker.prepared if args[0] == "run" and "mkdir" in args and "-m" not in args]
     assert runs[0] == [
         # No --user: the image's own USER makes the directory, so its uid is written in the Dockerfile alone.
         "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "mkdir",
@@ -265,9 +312,69 @@ def test_a_removed_world_gets_no_volume_and_no_map_export_directory(setup: Setup
     (setup.install / "manifest.toml").write_text("schema = 1\n\n[world.Meadowfold]\n")
     setup.apply()
 
-    assert [args[-1] for args in setup.docker.prepared if args[0] == "volume"] == [f"valhallowed_{MEADOWFOLD}-data"]
+    assert [args[-1] for args in setup.docker.prepared if args[0] == "volume"] == [
+        f"valhallowed_{MEADOWFOLD}-data",
+        "valhallowed_logs",
+    ]
     assert all(ASHWAKE not in " ".join(args) for args in setup.docker.prepared)
-    assert len([args for args in setup.docker.prepared if args[0] == "run"]) == 2
+    assert len([args for args in setup.docker.prepared if args[0] == "run"]) == 3
+
+
+def test_one_run_makes_every_worlds_log_folder_as_the_runtime_user_in_the_logs_volume(setup: Setup) -> None:
+    setup.apply()
+
+    assert [
+        "volume", "create", "--label=com.docker.compose.project=valhallowed",
+        "--label=com.docker.compose.volume=logs", "valhallowed_logs",
+    ] in setup.docker.prepared  # fmt: skip
+    (run,) = [args for args in setup.docker.prepared if "-m" in args and "mkdir" in args]
+    assert run == [
+        # No --user: the image's own user makes them, so its uid is written in the Dockerfile alone.
+        "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "mkdir",
+        "--cap-drop=ALL", "--security-opt=no-new-privileges:true",
+        "--volume", "valhallowed_logs:/logs",
+        IMAGES["game-runtime"], "-p", "-m", "755", "/logs", f"/logs/{ASHWAKE}", f"/logs/{MEADOWFOLD}",
+    ]  # fmt: skip
+
+
+def test_the_log_folder_container_runs_even_with_no_world(setup: Setup) -> None:
+    setup.apply()
+    setup.docker.prepared.clear()
+    host = inspect_host(setup.docker, "c0ffee", setup.install, "apply")
+    generation = reconcile(load(setup.install, SCHEMAS), None)
+
+    Apply(
+        install=setup.install, generations=setup.volume, control_dir=setup.control, schemas=SCHEMAS,
+        docker=setup.docker, status=setup.status, hostname="c0ffee", out=setup.out,
+    )._make_log_folders(host, replace(generation, children={}))  # fmt: skip
+
+    (run,) = [args for args in setup.docker.prepared if args[0] == "run"]
+    assert run[-5:] == [IMAGES["game-runtime"], "-p", "-m", "755", "/logs"]
+
+
+def test_each_world_mounts_only_its_own_log_folder_and_the_control_plane_reads_them_all(setup: Setup) -> None:
+    setup.apply()
+    rendered = setup.rendered()
+    services = rendered["services"]
+
+    for cid in (MEADOWFOLD, ASHWAKE):
+        mounts = [v for v in services[cid]["volumes"] if v.get("source") == "logs"]
+        assert mounts == [{"type": "volume", "source": "logs", "target": "/logs", "volume": {"subpath": cid}}]
+    readers = {name: v for name, s in services.items() for v in s.get("volumes", []) if v.get("source") == "logs"}
+    assert set(readers) == {MEADOWFOLD, ASHWAKE, "control-plane"}
+    assert readers["control-plane"] == {
+        "type": "volume", "source": "logs", "target": "/install-logs", "read_only": True,
+    }  # fmt: skip
+    assert "logs" in rendered["volumes"]
+
+
+def test_a_log_folder_that_cannot_be_made_refuses_the_apply_before_anything_changes(setup: Setup) -> None:
+    setup.docker.fail_logs = True
+    with pytest.raises(Refused, match=r"could not make the worlds' log folders.*apply again"):
+        setup.apply()
+
+    assert setup.docker.streamed == []
+    assert Store(setup.volume).load().applied is None
 
 
 def test_one_run_makes_every_worlds_backup_folder_as_the_runtime_user(setup: Setup) -> None:

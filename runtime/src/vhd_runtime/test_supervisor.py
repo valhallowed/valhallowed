@@ -1,6 +1,8 @@
 import errno
+import io
 import itertools
 import json
+import logging
 import os
 import shutil
 import signal
@@ -17,9 +19,9 @@ from urllib.error import URLError
 
 import pytest
 
-from vhd_runtime import backups, generation, restore, status, steam, supervisor, transfer
+from vhd_runtime import backups, filelog, generation, restore, status, steam, supervisor, transfer
 from vhd_runtime.generation import Reader, validator
-from vhd_runtime.supervisor import Clock, Paths, Supervisor
+from vhd_runtime.supervisor import DISK_STALE_REPORTS, Clock, Paths, Supervisor
 from vhd_runtime.test_backups import RECORD, write_save
 from vhd_runtime.test_steam import APP_INFO, NO_CONNECTION, STEAMCMD, Download
 
@@ -240,7 +242,12 @@ class World:
         for when in range(int(start), int(start) + 3000, 5):
             self.time.at(when, lambda: self.plugin_reports(objects, players()))
 
-    def supervisor(self, run_steamcmd: steam.Run | None = None, fetch: steam.Fetch | None = None) -> Supervisor:
+    def supervisor(
+        self,
+        run_steamcmd: steam.Run | None = None,
+        fetch: steam.Fetch | None = None,
+        measurer: Executor | None = None,
+    ) -> Supervisor:
         def launch(command: list[str], env: dict[str, str], cwd: Path) -> FakeProcess:
             self.launches.append(command)
             return self.process
@@ -264,6 +271,7 @@ class World:
             environ={},
             executor=Immediate(),
             checker=Immediate(),
+            measurer=measurer or Immediate(),
             wall=self.now,
         )
 
@@ -336,6 +344,133 @@ class World:
 @pytest.fixture
 def world(tmp_path: Path) -> World:
     return World(tmp_path)
+
+
+def test_every_report_carries_the_free_bytes_of_the_disks_holding_its_data_and_its_backups(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    free = {world.paths.data: 700, world.paths.backups: 300}
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: shutil._ntuple_diskusage(1000, 0, free[Path(path)]))
+    world.generation()
+    world.save()
+    sup = world.supervisor()
+    world.plugin_running(48113)
+    world.stop_at(60, sup)
+
+    assert sup.run() == 0
+    assert world.reports
+    reading = {
+        "data_free_b": 700,
+        "data_reserve_b": backups.RESERVE,
+        "backups_free_b": 300,
+        "backups_reserve_b": backups.RESERVE,
+    }
+    assert all(report["disk"] == reading for report in world.reports)
+
+
+class Held(Executor):
+    """Starts each task and finishes none until told, as a call on a disk that hangs."""
+
+    def __init__(self) -> None:
+        self.tasks: list[tuple[Future[Any], Callable[[], Any]]] = []
+
+    def submit(self, fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]:
+        future: Future[T] = Future()
+        self.tasks.append((future, lambda: fn(*args, **kwargs)))
+        return future
+
+    def finish(self) -> None:
+        for future, task in self.tasks:
+            if not future.done():
+                future.set_result(task())
+
+
+def test_a_disk_that_hangs_delays_no_report_and_the_newest_reading_follows_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: shutil._ntuple_diskusage(1000, 0, 400))
+    world.generation()
+    world.save()
+    held = Held()
+    sup = world.supervisor(measurer=held)
+    world.plugin_running(48113)
+    world.time.at(30, held.finish)
+    world.stop_at(60, sup)
+
+    assert sup.run() == 0
+    assert len(held.tasks) >= 1
+    disks = [report.get("disk") for report in world.reports]
+    # Reported without waiting, with no reading before the first lands, and that reading after it.
+    assert disks[0] is None
+    assert {
+        "data_free_b": 400,
+        "data_reserve_b": backups.RESERVE,
+        "backups_free_b": 400,
+        "backups_reserve_b": backups.RESERVE,
+    } in disks
+    assert len(world.reports) > 3
+
+
+def test_a_reading_is_dropped_once_the_next_measurement_has_hung_through_three_reports(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: shutil._ntuple_diskusage(1000, 0, 400))
+    world.generation()
+    world.save()
+    held = Held()
+    sup = world.supervisor(measurer=held)
+    world.plugin_running(48113)
+    # The first measurement lands; the one started after it never does.
+    world.time.at(30, held.finish)
+    world.stop_at(300, sup)
+
+    assert sup.run() == 0
+    disks = [report.get("disk") for report in world.reports]
+    first = next(i for i, disk in enumerate(disks) if disk is not None)
+    reading = {
+        "data_free_b": 400,
+        "data_reserve_b": backups.RESERVE,
+        "backups_free_b": 400,
+        "backups_reserve_b": backups.RESERVE,
+    }
+    assert disks[first : first + DISK_STALE_REPORTS] == [reading] * DISK_STALE_REPORTS
+    assert len(disks) > first + DISK_STALE_REPORTS
+    assert all(disk is None for disk in disks[first + DISK_STALE_REPORTS :])
+
+
+def test_a_disk_that_cannot_be_measured_is_left_out_of_the_report(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def usage(path: Path) -> object:
+        if Path(path) == world.paths.backups:
+            raise OSError("stale file handle")
+        return shutil._ntuple_diskusage(1000, 0, 1000)
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    world.generation()
+    world.save()
+    sup = world.supervisor()
+    world.plugin_running(48113)
+    world.stop_at(60, sup)
+
+    assert sup.run() == 0
+    assert all(report["disk"] == {"data_free_b": 1000, "data_reserve_b": backups.RESERVE} for report in world.reports)
+
+
+def test_a_report_has_no_disk_when_neither_can_be_measured(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    def usage(path: Path) -> object:
+        raise OSError("gone")
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    world.generation()
+    world.save()
+    sup = world.supervisor()
+    world.plugin_running(48113)
+    world.stop_at(60, sup)
+
+    assert sup.run() == 0
+    assert world.reports
+    assert all("disk" not in report for report in world.reports)
 
 
 def test_a_runtime_without_its_backup_records_contract_stops_before_it_installs_or_restores(
@@ -2241,3 +2376,84 @@ def test_a_stop_ends_a_check_under_way_before_the_game_has_stopped(world: World)
     assert seen_asked == [True]
     assert seen_at_stop == [True]
     assert world.updates() == [None]
+
+
+def test_the_games_output_reaches_the_log_a_line_at_a_time_with_the_password_kept_out(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    script = "import sys; print('listening on 2456'); print('args: -password hunter2', file=sys.stderr)"
+    process = supervisor.launch(["python3", "-c", script, "-password", "hunter2"], dict(os.environ), Path.cwd())
+    process.wait(timeout=10)
+    deadline = time.monotonic() + 10
+    while len(caplog.messages) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+    assert sorted(caplog.messages) == ["game: args: -password ***", "game: listening on 2456"]
+
+
+def test_a_game_output_line_is_bounded_and_a_cut_never_leaves_a_part_of_the_password(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    secret = "hunter2"  # noqa: S105 - a stand-in
+    long = b"x" * (supervisor.GAME_LINE_MAX - 3) + secret.encode() + b"y" * 100
+    supervisor.forward_output(io.BytesIO(long + b"\nnext\x1b[0m\r\nlast"), secret.encode())
+
+    # The kept start ends inside the password, so as many characters as a part of it can be are dropped.
+    cut = "x" * (supervisor.GAME_LINE_MAX - (len(secret) - 1))
+    assert caplog.messages == [f"game: {cut} [cut]", "game: next?[0m", "game: last"]
+
+
+def test_a_stalled_log_file_never_holds_up_the_games_output_reader() -> None:
+    release = threading.Event()
+
+    class Stalled(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            release.wait(10)
+
+    listener = filelog.start(Stalled(), supervisor._log, capacity=5)
+    try:
+        reader = threading.Thread(
+            target=supervisor.forward_output, args=(io.BytesIO(b"line\n" * 200), None), daemon=True
+        )
+        reader.start()
+        reader.join(5)
+
+        assert not reader.is_alive()
+    finally:
+        release.set()
+        listener.stop()
+        supervisor._log.removeHandler(next(h for h in supervisor._log.handlers if isinstance(h, filelog._Queue)))
+
+
+def test_a_password_is_removed_before_a_byte_that_would_be_replaced_can_split_it(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    secret = "pa\x07ssé"  # noqa: S105 - a stand-in, with a control character and a multibyte one
+    line = f"joined with {secret} ok".encode()
+    supervisor.forward_output(io.BytesIO(line + b"\n"), secret.encode())
+
+    assert caplog.messages == ["game: joined with *** ok"]
+
+
+def test_a_line_of_exactly_the_bound_is_not_cut_and_a_longer_one_is(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    exact = b"x" * supervisor.GAME_LINE_MAX
+    supervisor.forward_output(io.BytesIO(exact + b"\n" + exact + b"\r\n" + exact + b"y\nend"), None)
+
+    assert [m.endswith("[cut]") for m in caplog.messages] == [False, False, True, False]
+
+
+def test_the_last_lines_of_a_game_that_exits_are_logged_before_its_exit_is_seen(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO", logger="vhd_runtime.supervisor")
+    game = supervisor.launch(["python3", "-c", "print('the last words')"], dict(os.environ), Path.cwd())
+    code = None
+    while code is None:
+        code = game.poll()
+
+    assert code == 0
+    assert "game: the last words" in caplog.messages

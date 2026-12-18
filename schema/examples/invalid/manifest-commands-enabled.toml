@@ -1,0 +1,7 @@
+# expect: is not of type 'boolean'
+schema = 1
+
+[world.Meadowfold]
+
+[commands]
+enabled = "yes"

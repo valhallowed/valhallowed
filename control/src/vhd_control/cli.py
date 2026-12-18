@@ -9,7 +9,7 @@ import threading
 from datetime import UTC, datetime
 from typing import Any, TextIO
 
-from vhd_control import client, layout, manifest
+from vhd_control import client, filelog, layout, manifest
 from vhd_control.apply import Apply, Refused
 from vhd_control.daemon import Daemon
 from vhd_control.docker import Cli, DockerError
@@ -52,7 +52,9 @@ def main(argv: list[str] | None = None, out: TextIO = sys.stdout) -> int:
     )
     commands.add_parser("daemon", help="run the control plane; Compose starts it")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="vhd %(levelname)s %(message)s", stream=sys.stderr)
+    logging.basicConfig(level=logging.INFO, format=filelog.LOG_FORMAT, stream=sys.stderr)
+    if args.command == "daemon":
+        filelog.attach(layout.CONTROL_LOG_FILE, logging.getLogger())
     schemas = Schemas(layout.SCHEMAS)
     try:
         if args.command == "validate":
@@ -159,6 +161,8 @@ def show_status(status: dict[str, Any], out: TextIO, now: datetime | None = None
             for world, players in sorted(override["worlds"].items())
         )
         print(f"generation {override['generation']} restarted {named}, as the server manager confirmed", file=out)
+    for shortfall in status.get("shortfalls", []):
+        print(_shortfall(shortfall), file=out)
     for name, world in sorted(status["worlds"].items()):
         print(_world(name, world, now), file=out)
     for name, service in sorted(status["services"].items()):
@@ -171,6 +175,40 @@ def show_status(status: dict[str, Any], out: TextIO, now: datetime | None = None
         if "pending" in service:
             line += f"; generation {service['pending']['generation']} waits for {service['pending']['waits_for']}"
         print(line, file=out)
+
+
+def _shortfall(shortfall: dict[str, Any]) -> str:
+    """A shortfall of the host as a warning: what the install asks, what the host has, and what it
+    means. Every world keeps running."""
+    asked, has = shortfall["asked"], shortfall["has"]
+    if shortfall["kind"] == "memory":
+        return (
+            f"warning: the worlds' memory limits add up to {_size(asked)}, more than the host's {_size(has)}; "
+            "a world may be killed for memory under load"
+        )
+    if shortfall["kind"] == "cpus":
+        return (
+            f"warning: the worlds' CPU limits add up to {asked}, more than the host's {has}; "
+            "worlds may contend for CPU under load"
+        )
+    world = shortfall["world"]
+    if shortfall["holds"] == "backups":
+        return (
+            f"warning: {world}'s backups folder has {_size(has)} free, under the {_size(asked)} its runtime keeps "
+            "free to take a backup, so it takes none"
+        )
+    return (
+        f"warning: {world}'s data volume has {_size(has)} free, under the {_size(asked)} a restore keeps free; "
+        "a restore of it is refused"
+    )
+
+
+def _size(size: int) -> str:
+    """A size in bytes, in GiB from one GiB up, else in MiB, rounded down: a host just short of what
+    is asked never prints as much as it."""
+    if size >= 2**30:
+        return f"{size * 100 // 2**30 / 100:.2f}".rstrip("0").rstrip(".") + " GiB"
+    return f"{size // 2**20} MiB"
 
 
 def _world(name: str, world: dict[str, Any], now: datetime) -> str:

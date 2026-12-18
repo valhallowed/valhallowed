@@ -1,0 +1,5 @@
+# expect: does not match
+schema = 1
+
+[world.Meadowfold]
+memory = "6GB"

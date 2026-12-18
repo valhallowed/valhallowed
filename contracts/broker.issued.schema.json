@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Answer to a command request",
+  "description": "B3: what the broker answers a request for a command with: the command it created, or a refusal with why. Either way the broker audits the request. A refused request creates no command and has no key.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract"],
+  "properties": {
+    "contract": {
+      "description": "The version of this contract, which the four broker.* contracts share.",
+      "const": 1
+    },
+    "command": {
+      "description": "The command the broker created; it waits in its world's queue for the world's next poll.",
+      "$ref": "broker.commands.schema.json#/$defs/command"
+    },
+    "refused": {
+      "description": "The refusal. The reasons are the broker's, at issue time: the plugin's own are in broker.outcome.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason", "detail"],
+      "properties": {
+        "reason": {
+          "description": "not-allowlisted: the verb is not allow-listed. switched-off: its verb, or in-game commands, are switched off. malformed: the request or its arguments break this contract. issuer-rate: the issuer is over its rate. world-budget: the world is over its budget of commands per minute, which every issuer shares. player-absent: the player is not in the world. not-permitted: a player issuer named another player as the target of an unguarded verb, which a player may use only on themself.",
+          "enum": ["not-allowlisted", "switched-off", "malformed", "issuer-rate", "world-budget", "player-absent", "not-permitted"]
+        },
+        "detail": { "$ref": "broker.issue.schema.json#/$defs/detail" },
+        "whisper": {
+          "description": "The whisper to answer the player with, which the plugin sends as given. It is present exactly when the issuer is a player and absent otherwise, as for a request whose issuer cannot be read.",
+          "$ref": "broker.issue.schema.json#/$defs/text"
+        }
+      }
+    }
+  },
+  "oneOf": [{ "required": ["command"] }, { "required": ["refused"] }]
+}

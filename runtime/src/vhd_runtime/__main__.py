@@ -9,7 +9,7 @@ import signal
 import sys
 from datetime import UTC, datetime
 
-from vhd_runtime import transfer
+from vhd_runtime import filelog, transfer
 from vhd_runtime.generation import Reader
 from vhd_runtime.supervisor import Paths, Supervisor
 
@@ -38,8 +38,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def supervise() -> int:
-    logging.basicConfig(level=logging.INFO, format="vhd-runtime %(levelname)s %(message)s", stream=sys.stdout)
+    logging.basicConfig(level=logging.INFO, format=filelog.LOG_FORMAT, stream=sys.stdout)
     paths = Paths()
+    filelog.attach(paths.logs / filelog.LOG_FILE, logging.getLogger())
     supervisor = Supervisor(paths=paths, reader=Reader(paths.generation, paths.contracts))
     signal.signal(signal.SIGTERM, supervisor.request_stop)
     signal.signal(signal.SIGINT, supervisor.request_stop)

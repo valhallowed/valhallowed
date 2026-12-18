@@ -116,7 +116,7 @@ retro() { pull 7 alice false "$(body "$@")"; }
 
 # ready: pull request 7, ready and by alice, passes every rule. Each case changes what it tests.
 ready() {
-  rm -f "$fix"/*
+  rm -f "${fix:?}"/*
   retro 'Reviews: the whole diff, by the author' 'No findings'
   files 7 plugin/a.cs
   closes 7 1

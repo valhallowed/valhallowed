@@ -24,6 +24,9 @@ host's loopback unless the manifest opens it. Not the web map.
 by an LLM provider from facts the data layer computed (B7). Off without its
 secret.
 
+**Audit** — The broker's record of every command: each command's row, and each
+refusal at issue as a row with no key, with its issuer, verb and reason.
+
 **Backup** — A copy of a world's complete save in that world's own folder of
 the install's backups: taken by its game runtime from the world's newest save
 while the world runs, or by an import from a save the server manager put in the
@@ -132,9 +135,16 @@ not end done, or whose newest restore's record cannot be read, until another
 restore is asked for, so no empty world is made in its place.
 
 **Host check** — The control plane's comparison of what the manifest asks for
-(memory and CPU per world, disk) with what the host has. A shortfall is a
-warning in status, never a silent failure. A port already taken shows at
+with what the host has: the worlds' resource limits added up against the host's
+memory and CPUs, and each world's free disk against the reserve its runtime
+keeps there, both as its runtime reports them. A shortfall is a warning in status, never
+a silent failure, and never stops a world. A port already taken shows at
 `vhd apply`, which is what publishes ports.
+
+**Idempotency key** — The key the broker gives each command. The plugin keeps
+each key, across restarts of its world, until its command expires, and runs
+no key twice: a command handed over again is not run again, and gets the
+outcome the plugin reported first.
 
 **Import** — An operator action that takes a 1.0+ save the server manager put
 in the install folder, validates it, keeps it as a backup of its world and
@@ -151,6 +161,10 @@ by Compose as one project.
 **Intake** — The data-layer service that receives telemetry from the plugin
 (B2) and persists it.
 
+**Issuer** — Whatever asks the broker for a command: the plugin, for a
+player's chat command; later the web map's chat, the chat relay and operator
+actions. An issuer asks; only the broker creates the command.
+
 **Lane** — One of three isolated ways VHD runs on a host. Build makes
 artifacts, dev is a full install with a throwaway world, and consumer runs
 released artifacts only.
@@ -158,6 +172,12 @@ released artifacts only.
 **Live player** — A player in their world's newest session who has not left
 since and was seen within three position intervals. docs/architecture.md
 § Data layer says why.
+
+**Log** — A child's own lines, one event each, kept by Docker and in a bounded
+file: in the child's folder of the install's `logs` volume, or for the control
+plane in its own volume. The control plane reads them and serves them through
+the control API. A game runtime's log is its supervisor's, with the game
+server's output.
 
 **Manifest** — The one TOML file a server manager writes to configure an
 install. Checked against the manifest schema; never holds secrets.
@@ -195,12 +215,15 @@ restoring a backup, importing or exporting a world, or reading logs: through
 the control API, or, for an import or an export, through its CLI, `vhd`.
 Validated by the control plane, like the manifest.
 
+**Outcome** — What a world's plugin reports for a command it was handed: `ran`
+or `refused`, with why. The broker audits it.
+
 **Pending change** — A validated change waiting until it can apply: a
 game-server restart, a restore or an import while players are online, or a
-change to the containers that waits for `vhd apply`. A restore, an import's
-among them, is handed to its world's runtime at once, even while another change
-to that world waits, and the runtime holds it until the world is empty; the rest
-wait in the control plane.
+change to the containers, such as a port or a resource limit, that waits for
+`vhd apply`. A restore, an import's among them, is handed to its world's
+runtime at once, even while another change to that world waits, and the runtime
+holds it until the world is empty; the rest wait in the control plane.
 
 **Player** — A person playing in a world. Players use the game and the web map;
 they never touch the control plane.
@@ -236,6 +259,12 @@ between building VHD and running it.
 **Release** — A versioned set of VHD artifacts that share one version: the
 images, `compose.yaml`, the plugin artifact and the manifest and secrets
 schemas.
+
+**Resource limits** — The memory and CPU a world's game runtime may use, set
+on its container: `world.<save name>.memory` and `world.<save name>.cpus`. Each
+is a default the manifest can change (G9), costs a game-server restart, and
+waits as a pending change until `vhd apply` (G13), as a port change does. The
+host check compares them with what the host has.
 
 **Restore** — An operator action that replaces a world's save with one of its
 backups, through a hold, once the save it replaces is backed up. That save is
@@ -310,6 +339,11 @@ from its own, or only when it next starts (`at-start`).
 **Valhallowed (VHD)** — The published product: a self-hosted Valheim server
 with the plugin, telemetry, commands and the web map, configured through one
 manifest. VHD is the short form. Home: valhallowed.com.
+
+**Verb** — What a command does, such as a banner, a whisper or a teleport.
+Each verb is allow-listed and has a tier by consequence: cosmetic,
+owner-routed, unguarded or creation. Cosmetic verbs run once in-game commands
+are switched on; each verb of a higher tier has a switch of its own.
 
 **Walking skeleton** — The first end-to-end release: built, published,
 installed from the registry on a clean host, with one live player on the web

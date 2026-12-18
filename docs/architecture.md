@@ -43,7 +43,7 @@ open decision names it.
 | G17 | **One repo, one version, one CI.** Every component lives in `valhallowed/valhallowed` and ships in the same release. | Cross-component changes land together, and one version describes a release. Settled from O5. |
 | G18 | **The manifest and the secrets file are TOML 1.0,** each checked against a versioned JSON Schema in [`schema/`](../schema/). Each file declares its schema version. A renamed key migrates automatically or fails with a message that names the new key. | TOML has one specification, explicit types and no meaningful indentation, so a value means what it looks like. JSON Schema is language-neutral: editors, the control plane and the settings reference read the same file. Settled from O6. |
 | G19 | **Languages:** Python for the control plane, the data layer and the game runtime's supervisor; TypeScript for the web map and the admin console's front end; C# for the plugin. | One backend language, so the generation's producer and its consumers share a toolchain and its tests. The game fixes the plugin's language. Settled from O11. |
-| G20 | **Each world's resources are fixed defaults:** its memory and CPU limits, set from a measurement of a game server under player load, each changed in the manifest (G9). The host check warns when the host has less than the install asks for. | A default sized from the host at first start would tie an install's limits to the machine it first ran on, and move them when it moves. A fixed default is the same on every host, and the host check says when a host falls short. Settled from O13. |
+| G20 | **Each world's resources are fixed defaults:** its memory and CPU limits, set from game servers' measured memory and CPU at rest and the limits they were played under without being killed for memory (§ Game facts), each changed in the manifest (G9). The host check warns when the host has less than the install asks for. | A default sized from the host at first start would tie an install's limits to the machine it first ran on, and move them when it moves. A fixed default is the same on every host, and the host check says when a host falls short. Settled from O13. |
 
 ## The model
 
@@ -94,6 +94,17 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   configuration (a generation). All or nothing: an invalid manifest on hot
   reload is rejected and the last good generation keeps running. Reconcile
   reports what was set, what defaulted and what that implies.
+- **Resource limits.** Each world's game runtime runs under a memory limit and
+  a CPU limit, `world.<save name>.memory` and `world.<save name>.cpus`: a string
+  with its unit (`6GiB`) and a whole number of CPUs, each held to the bounds the
+  schema states. They are limits on the world's container, so a change costs a
+  game-server restart and waits as a pending change until `vhd apply` (G13), as
+  a port change does. The memory limit also bounds swap (`memswap_limit` equals
+  it), so a world over it is killed, not swapped. The defaults, `6GiB` and
+  `2`, are the limits game servers were played under for months with no kill
+  for memory; at rest such a server holds under 3 GiB, and it swapped out at
+  most 0.9 GiB under them (§ Game facts, G20). Its memory with players online
+  was not measured. The data layer's containers have no limits.
 - **Change cost.** Every setting is classed as live, service restart or
   game-server restart. A change that needs a game-server restart waits as
   pending while players are online, unless the server manager applies it now
@@ -133,14 +144,55 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
 - **Running as.** The control plane runs as the install folder's owner, whom
   `vhd apply` reads from the folder, so the secrets file can stay readable by
   its owner alone. Every other child runs as VHD's own unprivileged user.
-- **Host check.** At first start and on every reconcile, the control plane
-  compares what the manifest asks for with what the host has: memory and CPU
-  per world, disk for worlds and backups. A shortfall is a warning in status,
-  never a silent failure. Ports show where they are published: a port already
-  taken on the host fails that `vhd apply`, and Compose names it. An install
-  that has run comes back as it ran: a world added on that port never starts
-  and the rest keep running, and a world moved to it restarts on its old port.
-  A first `vhd apply` that fails removes the containers it created.
+- **Host check.** The control plane compares what the manifest asks for with
+  what the host has, each time status is asked: the newest generation's limits,
+  so a pending increase warns before `vhd apply` makes it, against the host as
+  it is then. A shortfall is a warning in status, never a silent failure and
+  never a reason to stop a world; it clears once the manifest asks for less or
+  the host has more, so a decrease, or a world the manifest dropped, clears it
+  while the old limits still run until `vhd apply`. What has no reading is not
+  checked.
+  - *Memory and CPUs.* The worlds' limits (Resource limits, above), added up,
+    against the host's memory and CPUs. The data layer's containers have no
+    limits, so they add nothing. The control plane reads the host's from its
+    own container, with no Docker socket (G13): `MemTotal` in `/proc/meminfo`
+    and the CPUs its process may run on (`os.process_cpu_count`). Neither
+    knows a container's own limits: `/proc/meminfo` reports the host's memory
+    whatever the container is limited to, and `os.process_cpu_count` honours a
+    CPU set but not a CPU quota. Its Compose service sets none of them, so both
+    are the host's, or Docker Desktop's VM's. Memory limits added up beyond the
+    host's memory warn that a world may be killed for memory under load; CPU
+    limits added up beyond the host's CPUs warn that worlds may contend for
+    CPU under load, which slows them without failing one.
+  - *Disk.* The control plane cannot see the worlds' volumes, so each world's
+    runtime measures where it writes and reports it (B1): the free bytes of the
+    disk holding its data volume, which has its save, its server install and
+    the copy a restore stages, and of the disk holding its backups folder.
+    Each world is judged on its own readings, so two worlds on one disk warn
+    twice, and free space is read where each world writes, so a pool that
+    shares free space between folders is read correctly. Each runtime reports,
+    beside each free reading, the reserve it keeps on that disk, 1 GiB in this
+    release, and the control plane judges the disk against that, holding no
+    threshold of its own; a runtime that reports free bytes with no reserve has
+    no warning for that disk. A backups folder with less free than its reserve
+    means that world's runtime takes no backup: it takes no copy that would
+    leave less than the reserve free, the save's size counted (§ Game runtimes,
+    Backups). A backups folder with more can still be too full for the next
+    copy, so no warning does not prove backups run. A data volume with less
+    free than its reserve means a restore of that world is refused: it stages
+    the backup there and keeps the reserve free. The check cannot size a save,
+    so it warns only where those have already failed. A world whose runtime has
+    stopped, or has not reported for three of its intervals, has no reading,
+    so it has no disk warning either, and neither has a world the manifest
+    dropped while its container runs on until `vhd apply`. A runtime measures
+    both disks off its loop and drops its reading once a measurement has hung
+    through three reports, since an old reading would hide a disk filling up.
+
+  Ports show where they are published: a port already taken on the host fails
+  that `vhd apply`, and Compose names it. An install that has run comes back
+  as it ran: a world added on that port never starts and the rest keep
+  running, and a world moved to it restarts on its old port. A first
+  `vhd apply` that fails removes the containers it created.
 - **Interfaces.** One control API. The TUI, the admin console and the CLI,
   `vhd`, are its clients, and cover manifest errors, hot reload, status, backups
   and logs; the CLI also imports and exports worlds, through Docker rather than
@@ -162,6 +214,37 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   trusts source addresses, which holds because no child has the capability to
   forge one. The admin console will put the control API on the host's loopback
   unless the manifest opens it, once its authentication is settled (O14).
+- **Logs.** Each child writes its log twice: to Docker, as any container does,
+  and to a log file of its own, `child.log`, in a folder named for the child
+  in the install's `logs` volume. A child mounts only its own folder,
+  writable; the control plane mounts the whole volume read-only, at
+  `/install-logs`, so it reads every child's log with no Docker socket (G13),
+  and the CLI, the TUI and the admin console read the same lines through the
+  control API (`GET /logs`, `vhd logs`). A log file is bounded: at 8 MiB the
+  child starts a new one and keeps one before it, `child.log.1`, so a child's
+  log never holds more than 16 MiB on the volume. A request names one world or
+  service and how many of its newest lines, at most 1000; one for a child with
+  no log yet answers with none. A log line is one event, and never carries a
+  secret. Writing the file is an observation: a child writes it on a thread of
+  its own, behind a queue of 10000 lines, so a disk that hangs costs only file
+  lines, which the file counts and reports at most once a minute, and never
+  holds up the child, and warns once to Docker at its first drop; a stop gives
+  the file 2 seconds to take what is queued, and the rest is lost. One that
+  cannot write it warns once to Docker, keeps
+  running and keeps logging there. `vhd apply` creates the volume and makes
+  each world's folder, as the runtime's own user, before the world first
+  mounts it, as it makes a world's map export directory, in one one-off
+  container of the game runtime's image that runs on every `vhd apply`, so the
+  volume's first mount is that image's `/logs`. Files are readable by every
+  user, since the control plane runs as the install folder's owner, not as a
+  child's user. A game runtime's log is its supervisor's, which carries the
+  game server's own output, read a line at a time off the supervisor's loop
+  and cut at 4096 bytes. The supervisor removes the world's password from the
+  output as it is given on the game server's command line; an escaped or
+  quoted form of it is not known to appear there. The control plane writes its
+  own log the same way, to `control-plane.log` in its own volume, which it can
+  write, so it reads that file directly and serves it alike. The data layer's
+  services write theirs once their folders are made.
 - **Failure domain.** Needed to start or change an install, not to keep it
   running. If it stops at steady state, children keep running on the last good
   generation.
@@ -436,6 +519,84 @@ markers and journal entries are records, never commands.
 - **Intake knows a world by its address.** It attributes a batch to the world
   whose container sent it, as the control plane's status listener does. No
   child can forge its address on the install network, so worlds hold no token.
+- **The broker creates every command.** It is a data-layer service of its own
+  (G14), from the data-layer image, with its own database role (B4). A
+  command's row is both its place in its world's queue and its audit: who
+  issued it, for which world and which player if any, its verb and
+  arguments, its idempotency key, when it was issued, handed over and
+  finished, and its outcome with why. Only the broker writes it. The plugin reports each outcome
+  to the broker, never to the database.
+- **A world takes its commands by polling.** The plugin asks the broker for its
+  world's commands each poll interval and reports each outcome; the game
+  runtime listens on nothing new. The broker knows a world by its address, as
+  intake does, and hands a world only its own commands, oldest first. A command
+  not handed over within its time limit expires, so a world that was down does
+  not run a backlog when it returns.
+- **Issuers ask; the broker decides.** An issuer asks for a command and the
+  broker creates it or refuses it. A player's chat command is issued by the
+  plugin for that player (B10), which parses it and holds each player to a
+  rate. The web map's chat sends (B6), the chat relay (B8) and operator actions
+  issue through the broker as they are built. A world has one budget of
+  commands per minute, which every issuer shares, so no issuer can flood a
+  world. The reply to a player's own command, a banner or a whisper, is part of
+  that command, so a player is answered by the plugin that ran or refused it.
+- **Commands fail closed.** A verb that is not allow-listed or is switched off,
+  a malformed command or argument, an issuer over its rate, a world over its
+  budget, and a target player who is not in the world are each refused, and
+  the refusal is audited with why. The broker sets each key; the plugin keeps
+  each key in its own storage, across restarts of its world, until its
+  command's `expires_at` plus one poll interval, and runs none twice: a
+  command handed again, because its report was lost, gets the outcome
+  reported first. The broker and the plugin run on one host and share its
+  clock. A
+  broker that is down creates nothing: the game runs on, and a player's chat
+  command is answered that commands are unavailable.
+- **The command contract fixes the wire.** B3 is four contracts,
+  `broker.issue`, `broker.issued`, `broker.commands` and `broker.outcome`. An
+  issuer names itself by kind, and a world's requests name no world. A key is 32
+  lower-case hexadecimal characters. A command carries its replies, a banner for
+  when it runs and a whisper for when the plugin refuses it, so the broker owns
+  the wording and the plugin needs no rebuild to re-word a line. A banner or
+  whisper takes plain text of 1 to 200 characters with no angle brackets, and a
+  teleport takes `x` and `z` within 10500 metres of the world's centre; the
+  plugin chooses the height. The broker refuses at issue for `not-allowlisted`,
+  `switched-off`, `malformed`, `issuer-rate`, `world-budget`, `player-absent`
+  and `not-permitted`, which is a player issuer naming another player as an
+  unguarded verb's target; the plugin reports `ran` or `refused` for
+  `unknown-verb`, `malformed`, `player-absent` or `failed`. A refusal at issue
+  is audited in the command table as a row with no key, naming its issuer,
+  verb and reason. A request from an address that is no world of the install
+  is refused at HTTP (403) and logged, not audited, since it names no world; a
+  body that cannot be parsed is refused as `malformed` and audited without an
+  issuer. An issue is not idempotent: an issuer does not retry one whose
+  answer was lost, and the player is simply not answered. A refused player
+  command is answered with a whisper, present exactly when the issuer is a
+  player, so a request whose issuer cannot be read gets none. A banner
+  carries no reply. A command is due, and handed at each poll, until its
+  outcome is reported or its `expires_at` passes, which the receiver checks
+  is after `issued_at`; that ends its being due, not the command: a handed
+  command is never expired, once its expiry passes it is not handed again, an outcome reported late for a command handed to that world
+  is still accepted and recorded, and a handed command with no outcome keeps
+  the state `handed`. `expired` is a state only the broker records, since a
+  world is never handed a command that expired, so it appears in a command's
+  audit and in no report. The plugin reads each command of a poll on its own,
+  so one it cannot run is reported `refused` without dropping the rest, and an
+  answer that is not an object with a `commands` array, or whose `contract` is
+  not 1, is refused whole. Coordinates are finite numbers, and times are UTC to
+  the second. Recorded command sessions in `data/src/vhd_data/commands/` are
+  the acceptance material for both ends.
+- **Verbs are tiered by consequence.** Cosmetic: a banner or a whisper.
+  Owner-routed: a change the game guards, sent to the peer that owns its
+  target. Unguarded: a change the game applies with no check, such as a
+  teleport, where the broker's rules are the only guard. Creation: spawning,
+  which also takes quantity limits. In-game commands are a capability, off by
+  default, with settings in `[commands]`: `enabled`, `world_per_minute` and
+  `player_per_minute`, `expire_after`, and a switch per verb in
+  `[commands.verbs]`. Switched on, the cosmetic verbs run;
+  each verb of a higher tier has a switch of its own, also off by default. The
+  first release's verb moves a player: a player's `!t <x> <z>` teleports them
+  to those coordinates, with the banner and whisper replies it needs. Markers,
+  `!t <marker>` and the journal are records (B6), and come with sign-in.
 - **The database applies the schema.** At each start, and again on a
   generation whose passwords changed, it applies the schema, roles and grants in
   one transaction, then sets every role's password from its secrets. At a start
@@ -472,14 +633,14 @@ boundary, and every boundary follows one standard. Each contract lives in
 | I0 | Ingress | Manifest, secrets, operator actions into the control plane | Manifest schema, secrets schema; the control API, or for an import or an export its CLI, `vhd`, which validates an import's save through the game runtime's image, run sandboxed (G6, B13) | Reject whole; the last good generation keeps running |
 | B1 | Control plane → children | Effective configuration and scoped secrets; status back | Generation schema | The child keeps its last good generation |
 | B2 | Plugin → intake | Telemetry events | Event schema | Fail soft |
-| B3 | Broker ↔ plugin | Commands and their outcomes | Command verbs, limits, idempotency key | Fail closed |
+| B3 | Broker ↔ plugin | Commands and their outcomes | Command contract, owned by the broker: verbs and their arguments, idempotency key, outcomes; the plugin polls for its world's commands and reports each outcome; `broker.issue`, `broker.issued`, `broker.commands` and `broker.outcome` | Fail closed: refused and audited |
 | B4 | Services → database | Reads and writes | Schema owned by the data layer; one role per service | The capability degrades; nothing else migrates the schema |
 | B5 | Plugin → world render | The map export, in the directory the plugin config names (B12) | Map export schema, with the raster's layout | The web map keeps its last good render |
 | B6 | Web map → data | Reads, record writes, chat sends | Read-only role, record constraints, chat-scoped token through the broker | The web map stays read-only |
 | B7 | Assistant → LLM provider | World digest and question; answer | Provider adapter with timeout and budget | The assistant reports itself unavailable |
 | B8 | Chat relay ↔ chat service | Events out; commands in | Adapter; inbound authors allow-listed; commands go through the broker | The relay switches off; the game is unaffected |
 | B9 | Web map ↔ Steam | Sign-in | OpenID; server-side sessions | The web map stays public and read-only |
-| B10 | Players → game runtime | Game traffic and chat lines | Game protocol (not ours); chat commands parsed and rate-limited by the plugin, issued through the broker | The command is refused and audited |
+| B10 | Players → game runtime | Game traffic and chat lines | Game protocol (not ours); chat commands parsed and rate-limited by the plugin, which owns their syntax, and issued through the broker (B3) | The command is refused and audited, and the player is answered |
 | B11 | Players → web map | Web requests | Web map API schemas (live players; worlds and their render geometry); identity from the session only | The request is rejected; while the web map cannot read the database, the live players answer 503, and the worlds and their renders are still served |
 | B12 | Supervisor ↔ plugin | The plugin's generated config; the world status file back | Plugin config schema, world status schema | The report counts as absent, and world truth decides what that means for the world |
 | B13 | Game runtime image → `vhd`, and into the backups | An import's backup, and an import's or an export's result, from the one-off container `vhd` runs it in | Backup record schema, import and export result schema | Output that breaks it, or none, counts as refused; an import cut short after naming its backup may have kept it, and the world's backups then list it |
@@ -569,7 +730,10 @@ Follows from G4 and G12.
    is already built comes first; the rest lands with the capability or
    control-plane work that keeps it, before that work's code.
 4. **Capabilities, one release at a time,** each passing its acceptance
-   material and each shipping with its bring-your-own settings (G3).
+   material and each shipping with its bring-your-own settings (G3). In-game
+   commands lead them, from the broker and a player's first teleport, since
+   the web map's chat, the chat relay and the assistant all issue through the
+   broker.
 5. **Control-plane work, one release at a time, beside the capabilities:**
    operator actions (world import and export, backups, logs), the update policy,
    the host check, exposure profiles, each world's resource limits, the TUI and
@@ -577,7 +741,8 @@ Follows from G4 and G12.
    history cannot move onto an install without them. Each world's resource
    limits and the host check follow, so an install with several worlds can
    trust its bounds; logs, exposure profiles, the TUI and the admin console
-   come after them. Importing a pre-1.0 save
+   come after them, logs first, beside the broker, and exposure profiles once
+   O12 is settled. Importing a pre-1.0 save
    follows, once the game facts it rests on are settled on a real server: the
    save's files, which save loads when both formats exist, and whether the
    server converts and removes the pre-1.0 one.
@@ -648,6 +813,16 @@ What any design here must respect about the game.
 - A player's position has two sources on the server: the character's object,
   which the server holds as part of the world, and a reference position the
   client reports on its own. Telemetry takes the object's.
+- A dedicated server's memory and CPU, measured in December 2026 on three
+  servers with no players online, sampled every five minutes for two days
+  from each container's control group: resident memory, page cache apart, of
+  0.9 to 2.95 GiB, and 0.14 to 0.36 of a CPU. The same servers had been played
+  from July to November 2026, up to three players at once, under a 6 GiB, 2-CPU
+  limit that let them swap: none was killed for memory, and each had swapped
+  out up to 0.9 GiB since its container last started. Resident memory with
+  players online was not measured. The measurement reads resident memory
+  because a container's own peak counts page cache, and so reads as the limit
+  it runs under: each of these read exactly 6 GiB.
 - Prefab names must be verified against live world data, never assumed.
 - A save parser fails closed outside the version range it was validated
   against.

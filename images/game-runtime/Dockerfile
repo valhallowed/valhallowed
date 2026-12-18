@@ -99,8 +99,8 @@ RUN apt-get update \
       tini=0.19.0-3+b8 \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --user-group --home-dir /data --shell /usr/sbin/nologin vhd \
- && mkdir -p /data /run/vhd /opt/vhd/licenses \
- && chown vhd:vhd /data /run/vhd
+ && mkdir -p /data /logs /run/vhd /opt/vhd/licenses \
+ && chown vhd:vhd /data /logs /run/vhd
 COPY --from=bepinex /bepinex/BepInExPack_Valheim/BepInEx/ /opt/vhd/bepinex/BepInEx/
 COPY --from=bepinex /bepinex/BepInExPack_Valheim/doorstop_libs/libdoorstop_x64.so /opt/vhd/bepinex/doorstop_libs/
 # The pack's licenses. A new BEPINEX_PACK_VERSION moves the BepInEx commit,

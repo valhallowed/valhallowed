@@ -129,8 +129,8 @@
   <span class="ok">●</span> Ashwake       running   <span class="mu">world truth</span> <span class="ok">ok</span> 12,904 / 12,904 objects   0 players   udp 2466-2468
 
 <span class="hd"> HOST</span>
-  4 cores   16 GB memory   212 GB disk free
-  <span class="wa">! memory</span>   worlds ask 12 GB, data layer 1 GB; host has 11 GB available   <span class="mu">set world.*.memory to fit</span>
+  4 cores   11.5 GiB memory
+  <span class="wa">! memory</span>   the worlds' memory limits add up to 12 GiB, more than the host's 11.5 GiB   <span class="mu">set world.*.memory to fit</span>
 
 <span class="hd"> CAPABILITIES</span>
   telemetry   <span class="ok">on</span>     commands   <span class="ok">on</span>     web map   <span class="ok">on</span>     sign-in   <span class="ok">on</span>
@@ -188,7 +188,7 @@
               </div>
               <div class="c-card warn">
                 <h3>Host</h3>
-                <p>4 cores · 16 GB memory · 212 GB disk free. <span class="chip st-warn">memory</span> The worlds ask for 12 GB and the data layer for 1 GB, but the host has 11 GB available. Everything still starts; under load a world may be killed for memory. Lower <code>world.*.memory</code> or free memory on the host.</p>
+                <p>4 cores · 11.5 GiB memory. <span class="chip st-warn">memory</span> The worlds' memory limits add up to 12 GiB, more than the host's 11.5 GiB. Everything still starts; under load a world may be killed for memory. Lower <code>world.*.memory</code> or free memory on the host.</p>
               </div>
               <div class="c-card">
                 <h3>Capabilities</h3>
@@ -214,6 +214,7 @@
                 <tbody>
                   <tr><td><code>world.Meadowfold.port</code></td><td class="num">2456</td><td>manifest</td><td><span class="chip st-bad">game-server restart</span></td><td><code>vhd apply</code></td><td>That world; your firewall rule</td></tr>
                   <tr><td><code>world.Meadowfold.memory</code></td><td class="num">6GiB</td><td>default</td><td><span class="chip st-bad">game-server restart</span></td><td><code>vhd apply</code></td><td>That world's memory limit; the host check</td></tr>
+                  <tr><td><code>world.Meadowfold.cpus</code></td><td class="num">2</td><td>default</td><td><span class="chip st-bad">game-server restart</span></td><td><code>vhd apply</code></td><td>That world's CPU limit; the host check</td></tr>
                   <tr><td><code>world.Meadowfold.password</code></td><td class="num">set</td><td>secrets</td><td><span class="chip st-bad">game-server restart</span></td><td>control plane</td><td>Who can join</td></tr>
                   <tr><td><code>telemetry.send_interval</code></td><td class="num">5s</td><td>default</td><td><span class="chip st-ok">live</span></td><td>control plane</td><td>Intake load; web map trails</td></tr>
                   <tr><td><code>commands.player_rate</code></td><td class="num">30/min</td><td>manifest</td><td><span class="chip st-ok">live</span></td><td>control plane</td><td>Every player's chat commands</td></tr>
@@ -224,7 +225,7 @@
                 </tbody>
               </table>
             </div>
-            <p class="note">Every value is either a default or the server manager's override; ports, addresses and resources included. Of these settings, only <code>world.&lt;name&gt;.port</code> and <code>world.&lt;name&gt;.password</code> are in schema v1; the other names and values are illustrative, and the resource defaults await a measurement under load (G20).</p>
+            <p class="note">Every value is either a default or the server manager's override; ports, addresses and resources included. Of these settings, <code>world.&lt;name&gt;.port</code>, <code>.memory</code>, <code>.cpus</code> and <code>.password</code> are in schema v1; the other names and values are illustrative.</p>
           </div>
           <div data-panel="changes" hidden>
             <div class="c-main" style="padding:0">
@@ -334,6 +335,13 @@
       { note: 'also after every clean stop, and before a restore or an import', a: 'cp', b: 'dl', d: 'A world backs up the save it stops with, and the save an action is about to replace.' },
       { f: 'gr', t: 'cp', l: 'status: newest backup 12 minutes old', dash: true, d: 'Each world names its backups in its status, so the control plane mounts no world’s backups.' },
       { f: 'cp', t: 'ui', l: 'backups', dash: true, d: 'The world list shows each world’s newest backup and its age. A failed backup says why.' }
+    ] },
+    logs: { label: 'Logs', cap: 'Each child keeps a bounded log file of its own in the install’s logs volume, as well as the log Docker keeps. The control plane reads them all and writes none of theirs.', steps: [
+      { f: 'sm', t: 'cp', l: 'vhd apply', d: 'It creates the logs volume, and makes each world’s folder in it as the game runtime’s own user, in a one-off container, before the world first mounts it.' },
+      { f: 'cp', t: 'gr', l: 'mounts its own folder', d: 'Each game runtime gets its own folder of the logs volume alone, writable, so no world reaches another’s log. The control plane gets the whole volume, read-only.' },
+      { f: 'gr', t: 'gr', l: 'game output into the log', d: 'The supervisor reads the game server’s output a line at a time, off its loop, and logs it as it logs its own lines. A line is one event, and the world’s password is never in one.' },
+      { f: 'gr', t: 'gr', l: 'log to Docker and to a file', d: 'At 8 MiB a new file starts and one before it is kept, so a log never holds more than 16 MiB. A file that cannot be written leaves the world running, logging to Docker.' },
+      { note: 'the control plane keeps its own log the same way, in its own volume', a: 'ui', b: 'cp', d: 'No Docker socket is needed to read a child’s log, and a child that cannot write its file costs the control plane nothing.' }
     ] },
     import: { label: 'World import', cap: 'vhd checks the save in a one-off container of the game runtime’s image, which keeps it as a backup of its world; vhd then asks for its restore. The save it replaces is backed up first, and put back if the import fails to load.', steps: [
       { f: 'sm', t: 'ui', l: 'vhd import', d: 'The server manager puts a 1.0+ save folder in a folder of the install folder and names that folder through the CLI: vhd import Meadowfold <folder>. An import does not go through the control API. A world that has never started loads it at its first start.' },

@@ -18,7 +18,7 @@ from pathlib import PurePosixPath
 from typing import cast
 
 from vhd_control import layout
-from vhd_control.manifest import Backups, InvalidSettings, Settings, Updates, World
+from vhd_control.manifest import Backups, InvalidSettings, Limits, Settings, Updates, World
 from vhd_control.naming import child_id
 
 STATUS_URL = f"http://{layout.CONTROL_PLANE}:{layout.STATUS_PORT}/status"
@@ -124,6 +124,10 @@ class Generation:
     # each world's container mounts its own folder in it, so a change waits for vhd apply. Empty in
     # a state.json from a release before backups, which the next pass replaces.
     backups: str = ""
+    # Each world's resource limits, by child id, which no document carries: its container is created
+    # with them, so a change waits for vhd apply. Empty in a state.json from a release before limits,
+    # which the next pass replaces.
+    limits: Mapping[str, Limits] = field(default_factory=dict)
 
     def renumbered(self) -> "Generation":
         """The next number for the same documents, which a runtime holding them adopts in place: how
@@ -151,15 +155,21 @@ def reconcile(
         children[cid] = _child(world, settings.backups, settings.updates, restores.get(cid))
     services = _services(children, _passwords(previous, token), settings.web_map_port)
     backups = settings.backups.path
+    limits = {child_id(world.name): world.limits for world in settings.worlds}
     if (
         previous is not None
         and dict(previous.children) == children
         and dict(previous.services) == services
         and previous.backups == backups
+        and dict(previous.limits) == limits
     ):
         return previous
     return Generation(
-        number=1 if previous is None else previous.number + 1, children=children, services=services, backups=backups
+        number=1 if previous is None else previous.number + 1,
+        children=children,
+        services=services,
+        backups=backups,
+        limits=limits,
     )
 
 

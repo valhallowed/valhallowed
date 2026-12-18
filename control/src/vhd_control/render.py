@@ -53,6 +53,7 @@ def render(generation: Generation, host: Host) -> dict[str, object]:
     install = {"type": "bind", "source": host.install, "target": str(layout.INSTALL)}
     generations = {"type": "volume", "source": layout.GENERATIONS_VOLUME, "target": str(layout.GENERATIONS)}
     control = {"type": "volume", "source": layout.CONTROL_VOLUME, "target": str(layout.CONTROL_DIR)}
+    logs = {"type": "volume", "source": layout.LOGS_VOLUME}
     services: dict[str, object] = {
         layout.CONTROL_PLANE: {
             "image": control_plane,
@@ -63,13 +64,19 @@ def render(generation: Generation, host: Host) -> dict[str, object]:
             **LOCKED_DOWN,
             **LOGGING,
             "networks": [layout.INSTALL_NETWORK],
-            "volumes": [{**install, "read_only": True}, generations, control],
+            "volumes": [
+                {**install, "read_only": True},
+                generations,
+                control,
+                # Every child's log folder, read-only: it serves them with no Docker socket (G13).
+                {**logs, "target": str(layout.INSTALL_LOGS), "read_only": True},
+            ],
         },
         # Named, so --remove-orphans never removes the one-shot running this file. Only
         # compose.yaml's definition, with Docker's socket, ever runs.
         "vhd": {"image": control_plane, "profiles": ["tools"]},
     }
-    volumes: dict[str, object] = {layout.GENERATIONS_VOLUME: {}, layout.CONTROL_VOLUME: {}}
+    volumes: dict[str, object] = {layout.GENERATIONS_VOLUME: {}, layout.CONTROL_VOLUME: {}, layout.LOGS_VOLUME: {}}
     for cid, child in sorted(generation.children.items()):
         first, last = child.port, last_port(child.port)
         services[cid] = {
@@ -82,6 +89,11 @@ def render(generation: Generation, host: Host) -> dict[str, object]:
             **LOGGING,
             "networks": [layout.INSTALL_NETWORK],
             "ports": [f"{first}-{last}:{first}-{last}/udp"],
+            # The world's own limits; the data layer's containers have none.
+            "mem_limit": generation.limits[cid].memory_b,
+            # Equal to the limit, so the container has no swap beyond it.
+            "memswap_limit": generation.limits[cid].memory_b,
+            "cpus": generation.limits[cid].cpus,
             "volumes": [
                 {
                     **generations,
@@ -90,6 +102,8 @@ def render(generation: Generation, host: Host) -> dict[str, object]:
                     "volume": {"subpath": f"{cid}/{child.port}"},
                 },
                 {"type": "volume", "source": data_volume(cid), "target": "/data"},
+                # Its own folder of the logs alone, which it alone writes.
+                {**logs, "target": str(layout.LOGS), "volume": {"subpath": cid}},
                 # Its own folder of the backups alone, so no world reaches another's.
                 {
                     "type": "bind",

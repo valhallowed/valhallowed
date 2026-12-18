@@ -23,6 +23,10 @@ MAP_EXPORT = "map-export"
 WEB_MAP_EXPORTS = PurePosixPath("/map-export")
 # Where each world's runtime mounts its own folder of the install's backups.
 BACKUPS = PurePosixPath("/backups")
+# Where each game runtime mounts its own folder of the install's logs volume, named for its child
+# (runtime/src/vhd_runtime/supervisor.py, Paths.logs). The data layer's services get theirs in a
+# later slice.
+LOGS = PurePosixPath("/logs")
 # The database the services share, and the role each service signs in as.
 DATABASE_NAME = "vhd"
 INTAKE_ROLE = "intake"
@@ -31,9 +35,14 @@ WEB_MAP_ROLE = "web_map"
 INSTALL = Path("/install")
 # The generations volume: one directory per child, which mounts only its own.
 GENERATIONS = Path("/generations")
+# Where the control plane mounts the whole logs volume, read-only: one folder per child.
+INSTALL_LOGS = Path("/install-logs")
 # The control API's socket, in a volume only the control plane and vhd mount.
 CONTROL_DIR = Path("/run/vhd-control")
 CONTROL_SOCKET = CONTROL_DIR / "control.sock"
+# The control plane's own log, in its own volume: it mounts every other child's folder read-only,
+# so a folder of its own in the logs volume would need a second, writable mount of that volume.
+CONTROL_LOG_FILE = CONTROL_DIR / "control-plane.log"
 # The schemas the release ships, schema/ and contracts/, inside the control plane's image.
 SCHEMAS = Path("/opt/vhd")
 # Where Docker's socket appears in vhd, and only there.
@@ -43,6 +52,8 @@ INSTALL_NETWORK = "install"
 # Named volumes, which Compose prefixes with the project name.
 GENERATIONS_VOLUME = "generations"
 CONTROL_VOLUME = "control"
+# One folder per child, named for it, each written by that child alone.
+LOGS_VOLUME = "logs"
 # In the install folder: the compose file the install runs, which vhd apply replaces with the
 # next one only once Compose has run it, so it always names what last ran.
 RENDERED = Path(".vhd") / "compose.json"

@@ -1,0 +1,5 @@
+# expect: 65 is greater than the maximum of 64
+schema = 1
+
+[world.Meadowfold]
+cpus = 65

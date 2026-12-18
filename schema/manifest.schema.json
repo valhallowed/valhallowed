@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Valhallowed manifest",
-  "description": "The settings of one install, written in TOML (G18). A later version only adds settings, or migrates a renamed key. The control plane enforces what this schema cannot express: no two worlds' port ranges overlap, and each duration lies within the range its x-seconds states.",
+  "description": "The settings of one install, written in TOML (G18). A later version only adds settings, or migrates a renamed key. The control plane enforces what this schema cannot express: no two worlds' port ranges overlap, each duration lies within the range its x-seconds states, each memory within the range its x-bytes states, and commands.player_per_minute not above commands.world_per_minute.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "world"],
@@ -98,6 +98,60 @@
           "x-applied-by": "control plane"
         }
       }
+    },
+    "commands": {
+      "description": "In-game commands: a player's chat command and the other issuers' commands, which the broker creates and each world's plugin runs. Off by default. Switched on, the cosmetic verbs, a banner and a whisper, run; each verb of a higher tier has a switch of its own in verbs, also off by default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Whether in-game commands run. false by default: with it off the broker refuses every command as switched off, audits the refusal, and a player's chat command is answered with why. true runs the cosmetic verbs, a banner and a whisper, which have no switch of their own; every other verb also needs its switch in verbs.",
+          "type": "boolean",
+          "default": false,
+          "x-change-cost": "live",
+          "x-applied-by": "control plane"
+        },
+        "world_per_minute": {
+          "description": "How many commands a world takes each minute, from 1 to 600, 60 by default, shared by every issuer: players, the web map, the chat relay and operator actions. A command over it is refused, so no issuer can flood a world. 600 is ten a second, an upper bound that only catches a typo. Must be at least player_per_minute, whose default is 10, so a budget under 10 also needs player_per_minute set; the control plane enforces this, refusing the manifest whole, and no invalid example shows it.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "default": 60,
+          "x-change-cost": "live",
+          "x-applied-by": "control plane"
+        },
+        "player_per_minute": {
+          "description": "How many commands a player may issue each minute, from 1 to 60, 10 by default; a command over it is refused. 60 is one a second, more than a person types. Must not exceed world_per_minute, which the control plane enforces and refuses the manifest whole.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60,
+          "default": 10,
+          "x-change-cost": "live",
+          "x-applied-by": "control plane"
+        },
+        "expire_after": {
+          "description": "How long a command waits to be handed over to its world before it expires and never runs: minutes or hours, such as 1m, from 1m to 1h, 1m by default. A world that was down then does not run a backlog when it returns; an hour is as stale as a command may be. The control plane enforces this range, refusing the manifest whole, as it does every duration's.",
+          "$ref": "#/$defs/duration",
+          "default": "1m",
+          "x-seconds": { "minimum": 60, "maximum": 3600 },
+          "x-change-cost": "live",
+          "x-applied-by": "control plane"
+        },
+        "verbs": {
+          "description": "The switch of each verb above the cosmetic tier. Each is off by default and takes effect only while enabled is true.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "teleport": {
+              "description": "Whether a player's !t <x> <z> teleports them to those coordinates. false by default: the game applies a teleport with no check, so the broker's rules are the only guard. The banner and whisper replies it needs run whenever enabled is true.",
+              "type": "boolean",
+              "default": false,
+              "x-change-cost": "live",
+              "x-applied-by": "control plane"
+            }
+          }
+        }
+      }
     }
   },
   "if": {
@@ -127,6 +181,24 @@
           "minimum": 1024,
           "maximum": 65533,
           "default": 2456,
+          "x-change-cost": "game-server restart",
+          "x-applied-by": "vhd apply"
+        },
+        "memory": {
+          "description": "The memory limit of the world's game runtime: a whole number of MiB or GiB, such as 6GiB, from 3GiB to 1024GiB. It also bounds swap, so a game server over it is killed, not swapped. The default is the limit game servers were played under for months with no kill for memory; at rest such a server holds 0.9 to 2.95GiB, and it swapped out at most 0.9GiB under that limit, while its memory with players online was not measured (docs/architecture.md, Game facts; G20). The lower bound sits just above the most a game server held at rest, so no lower limit fits even an empty world; the upper bound only catches a typo. The schema cannot express this range, so the control plane enforces it, refusing the manifest whole, and no invalid example shows it. vhd apply sets the limit on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's memory.",
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,6}(MiB|GiB)$",
+          "default": "6GiB",
+          "x-bytes": { "minimum": 3221225472, "maximum": 1099511627776 },
+          "x-change-cost": "game-server restart",
+          "x-applied-by": "vhd apply"
+        },
+        "cpus": {
+          "description": "The CPU limit of the world's game runtime: a whole number of CPUs, from 1 to 64. The default is the limit game servers were played under, at 0.14 to 0.36 of a CPU at rest (docs/architecture.md, Game facts; G20). The upper bound only catches a typo. vhd apply sets the limit on the world's container, so a change restarts the game server and waits for vhd apply. The host check warns when the worlds' limits together exceed the host's CPUs, since worlds may then contend for CPU under load.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "default": 2,
           "x-change-cost": "game-server restart",
           "x-applied-by": "vhd apply"
         }

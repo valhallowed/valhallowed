@@ -6,8 +6,11 @@ import json
 import logging
 import os
 import random
+import re
+import shutil
 import signal
 import subprocess
+import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
@@ -16,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from types import FrameType
-from typing import Protocol
+from typing import IO, Protocol
 
 from jsonschema import Draft202012Validator
 
@@ -37,6 +40,8 @@ WORLD_STALE_AFTER = 3
 # The final players check trusts a count only this many intervals old, as the control plane
 # does: an older one may predate a player who joined since.
 EMPTY_WITHIN = 1.5
+# Reports a disk measurement may hang through before its reading is dropped from them.
+DISK_STALE_REPORTS = 3
 HELD_AFTER_OBJECTS = "the world loaded with no objects where it last held {last}; stopped before its first autosave"
 HELD_OVER_SAVE = "the world loaded with no objects although a save existed; stopped before its first autosave"
 HELD_UNREPORTED = (
@@ -71,6 +76,13 @@ UPDATE_RETRY_MAX_S = 86400
 # How the record of a restart to update writes its time.
 RECORD_TIME = "%Y-%m-%dT%H:%M:%SZ"
 
+# A line of the game server's output is kept to this many bytes.
+GAME_LINE_MAX = 4096
+# How long the supervisor waits, once the game has exited, for its last output to be logged.
+READER_JOIN_S = 1.0
+# Control characters but the tab: a line is one event, and a terminal reads the log.
+GAME_UNPRINTABLE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
 _log = logging.getLogger(__name__)
 
 
@@ -93,6 +105,9 @@ class Paths:
     # The world's own folder of the install's backups, which vhd apply makes and mounts here:
     # control/src/vhd_control/layout.py, BACKUPS.
     backups: Path = Path("/backups")
+    # The world's own folder of the install's logs, which vhd apply makes and mounts here, and
+    # where the supervisor's log file goes: control/src/vhd_control/layout.py, LOGS.
+    logs: Path = Path("/logs")
 
     @property
     def steamcmd(self) -> Path:
@@ -160,8 +175,70 @@ class Process(Protocol):
 Launch = Callable[[list[str], dict[str, str], Path], Process]
 
 
+class Game:
+    """The game server's process, whose output a thread reads into the supervisor's log. Once its
+    exit is seen, the thread is given a moment to reach the end of the output, so the last lines
+    of a crash are logged before the supervisor goes on."""
+
+    def __init__(self, process: "subprocess.Popen[bytes]", reader: threading.Thread) -> None:
+        self._process = process
+        self._reader = reader
+
+    def _drained(self, code: int | None) -> int | None:
+        if code is not None:
+            self._reader.join(READER_JOIN_S)
+        return code
+
+    def poll(self) -> int | None:
+        return self._drained(self._process.poll())
+
+    def send_signal(self, sig: int) -> None:
+        self._process.send_signal(sig)
+
+    def kill(self) -> None:
+        self._process.kill()
+
+    def wait(self, timeout: float | None = None) -> int:
+        code = self._process.wait(timeout)
+        self._drained(code)
+        return code
+
+
 def launch(command: list[str], env: dict[str, str], cwd: Path) -> Process:
-    return subprocess.Popen(command, env=env, cwd=cwd)  # noqa: S603 - the server binary, with arguments from a validated generation
+    """Start the game server with its output, standard error included, read line by line into the
+    supervisor's log, so it reaches the log file as well as Docker, and never blocks the game."""
+    process = subprocess.Popen(  # noqa: S603 - the server binary, with arguments from a validated generation
+        command, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT
+    )
+    if process.stdout is None:
+        raise RuntimeError("the game's output pipe is missing")
+    # The password as given on the command line: an escaped or quoted form of it is not redacted.
+    flag = command.index("-password") if "-password" in command else -1
+    secret = command[flag + 1].encode() if 0 <= flag < len(command) - 1 else None
+    reader = threading.Thread(target=forward_output, args=(process.stdout, secret), name="game-output", daemon=True)
+    reader.start()
+    return Game(process, reader)
+
+
+def forward_output(stream: IO[bytes], secret: bytes | None) -> None:
+    """Log each line of the stream as one event, until it ends. A line over GAME_LINE_MAX bytes is cut
+    and says so. The password is removed from the bytes before they are decoded or any character
+    is replaced, so none of it, nor a part of it at the cut, appears in a line."""
+    while raw := stream.readline(GAME_LINE_MAX):
+        cut = len(raw) == GAME_LINE_MAX and not raw.endswith(b"\n")
+        if cut:
+            # A line of exactly the bound is not cut: the newline or the stream's end follows.
+            rest = stream.readline(GAME_LINE_MAX)
+            cut = rest not in (b"", b"\n", b"\r\n")
+            while rest and not rest.endswith(b"\n"):
+                rest = stream.readline(GAME_LINE_MAX)
+        raw = raw.rstrip(b"\r\n")
+        if secret:
+            raw = raw.replace(secret, b"***")
+            if cut:
+                raw = raw[: max(0, len(raw) - len(secret) + 1)]
+        line = GAME_UNPRINTABLE.sub("?", raw.decode("utf-8", "replace"))
+        _log.info("game: %s%s", line, " [cut]" if cut else "")
 
 
 @dataclass
@@ -186,7 +263,14 @@ class Supervisor:
     executor: Executor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
     # Checks Steam's public game build off the loop, apart from the backups, so neither waits on the other.
     checker: Executor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
+    # Measures the disks off the loop, apart from the others: a disk that hangs delays no report.
+    measurer: Executor = field(default_factory=lambda: ThreadPoolExecutor(max_workers=1))
     wall: Callable[[], datetime] = lambda: datetime.now(UTC)
+    # The disks' newest reading, and the measurement under way off the loop.
+    _disk: status.Disk = field(default_factory=status.Disk, init=False)
+    _measuring: Future[status.Disk] | None = field(default=None, init=False)
+    # Reports sent since the measurement under way was started, which a hung disk keeps counting.
+    _measure_waited: int = field(default=0, init=False)
     _stop: bool = field(default=False, init=False)
     _problem: str | None = field(default=None, init=False)
     _remembered: int | None = field(default=None, init=False)
@@ -799,11 +883,51 @@ class Supervisor:
             report["failure"] = self._backup_failure
         return report
 
+    def _measure_disks(self) -> None:
+        """Take in the newest measurement of the disks holding the data volume and the backups folder,
+        which the control plane's host check judges, and start the next. It runs off the loop: a call on
+        a disk that hangs would stop the loop reporting, so a report carries the newest reading taken,
+        and none before the first. Both disks are measured in one call, so once it has hung through
+        DISK_STALE_REPORTS reports the reading is dropped: an old reading would hide a disk filling up."""
+        if self._measuring is not None and self._measuring.done():
+            self._disk = self._measuring.result()
+            self._measuring = None
+        if self._measuring is None:
+            self._measure_waited = 0
+            self._measuring = self.measurer.submit(self._disk_free)
+            if self._measuring.done():
+                self._disk = self._measuring.result()
+                self._measuring = None
+        else:
+            self._measure_waited += 1
+            if self._measure_waited >= DISK_STALE_REPORTS:
+                self._disk = status.Disk()
+
+    def _disk_free(self) -> status.Disk:
+        """The free bytes of each disk, beside the reserve kept there. Observations fail soft: a disk
+        that cannot be measured is left out. Runs off the loop."""
+        disk: status.Disk = {}
+        try:
+            disk["data_free_b"] = shutil.disk_usage(self.paths.data).free
+            disk["data_reserve_b"] = backups.RESERVE
+        except OSError:
+            pass
+        try:
+            disk["backups_free_b"] = shutil.disk_usage(self.paths.backups).free
+            disk["backups_reserve_b"] = backups.RESERVE
+        except OSError:
+            pass
+        return disk
+
     def _report(self, reporter: status.Reporter, report: status.RuntimeStatus) -> None:
-        """Send a report, with the world's backups, its newest restore and what checks of Steam found."""
+        """Send a report, with the world's backups, its free disk, its newest restore and what checks
+        of Steam found."""
         backed_up = self._backups_status()
         if backed_up is not None:
             report["backups"] = backed_up
+        self._measure_disks()
+        if self._disk:
+            report["disk"] = self._disk.copy()
         if self._restore_report is not None:
             report["restore"] = self._restore_report
         update: status.Update = {}
