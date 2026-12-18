@@ -226,7 +226,13 @@ class Apply:
             return
         lines.append(f"{IGNORE_ORPHANS}=true")
         temporary = env.with_name(".env.tmp")
-        temporary.write_text("\n".join(lines) + "\n")
+        # The file keeps its mode: the server manager may keep it to themselves.
+        mode = env.stat().st_mode & 0o777 if env.exists() else 0o644
+        temporary.unlink(missing_ok=True)
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+        with os.fdopen(descriptor, "w") as file:
+            os.fchmod(file.fileno(), mode)
+            file.write("\n".join(lines) + "\n")
         os.chown(temporary, *owner)
         temporary.replace(env)
 
