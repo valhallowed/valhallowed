@@ -24,7 +24,8 @@ WEB_MAP_EXPORTS = PurePosixPath("/map-export")
 # Where each world's runtime mounts its own folder of the install's backups.
 BACKUPS = PurePosixPath("/backups")
 # Where each child, a world's runtime or a data-layer service, mounts its own folder of the
-# install's logs volume, named for the child (runtime/src/vhd_runtime/supervisor.py, Paths.logs).
+# install's logs volume, named for the child. A world's supervisor names it in
+# runtime/src/vhd_runtime/supervisor.py, Paths.logs.
 LOGS = PurePosixPath("/logs")
 # The database the services share, and the role each service signs in as.
 DATABASE_NAME = "vhd"
