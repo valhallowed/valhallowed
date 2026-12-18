@@ -17,10 +17,10 @@
     },
     "service": {
       "description": "Which service reports.",
-      "enum": ["database", "intake", "web-map"]
+      "enum": ["database", "intake", "web-map", "broker"]
     },
     "state": {
-      "description": "starting: not yet doing all its work, such as the database applying its schema, intake waiting for the database, or the web map waiting to read the live players while it serves its page. running: doing all its work. failing: it cannot do all its work, and keeps trying; the reason says why.",
+      "description": "starting: not yet doing all its work, such as the database applying its schema, intake waiting for the database, the web map waiting to read the live players while it serves its page, or the broker waiting for the database. running: doing all its work. failing: it cannot do all its work, and keeps trying; the reason says why.",
       "enum": ["starting", "running", "failing"]
     },
     "reason": {

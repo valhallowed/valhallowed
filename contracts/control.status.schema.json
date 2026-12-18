@@ -49,7 +49,7 @@
     "services": {
       "description": "Each data-layer service of the install, keyed by its name.",
       "type": "object",
-      "propertyNames": { "enum": ["database", "intake", "web-map"] },
+      "propertyNames": { "enum": ["database", "intake", "web-map", "broker"] },
       "additionalProperties": { "$ref": "#/$defs/service" }
     }
   },
