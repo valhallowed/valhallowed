@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from vhd_control import client, listeners
+from vhd_control import client, layout, listeners
 from vhd_control.daemon import ActionRefused
 from vhd_control.listeners import MAX_BODY, control_server, status_server
 from vhd_control.naming import child_id
@@ -82,11 +82,20 @@ def test_a_valid_report_is_recorded(status_url: tuple[str, StatusBook]) -> None:
 SERVICE_REPORT = {"contract": 1, "generation": 1, "service": "intake", "state": "running", "accepted": 3, "dropped": 0}
 
 
-def test_a_service_report_is_recorded_only_from_its_own_container(status_url: tuple[str, StatusBook]) -> None:
+def service_report(service: str) -> dict[str, Any]:
+    """A running report from service, with intake's counts where it is intake."""
+    report: dict[str, Any] = {"contract": 1, "generation": 1, "service": service, "state": "running"}
+    return {**report, "accepted": 3, "dropped": 0} if service == "intake" else report
+
+
+@pytest.mark.parametrize("service", layout.SERVICES)
+def test_a_service_report_is_recorded_only_from_its_own_container(
+    status_url: tuple[str, StatusBook], service: str
+) -> None:
     url, book = status_url
-    # The resolver gives intake no address of this test's: another container claims its name.
-    assert post(url, json.dumps(SERVICE_REPORT).encode()) == 403
-    assert book.service("intake").report is None
+    # The resolver gives the service no address of this test's: another container claims its name.
+    assert post(url, json.dumps(service_report(service)).encode()) == 403
+    assert book.service(service).report is None
 
 
 def test_a_service_report_that_breaks_its_contract_is_dropped(status_url: tuple[str, StatusBook]) -> None:
@@ -96,13 +105,14 @@ def test_a_service_report_that_breaks_its_contract_is_dropped(status_url: tuple[
     assert book.view("Meadowfold").report is None
 
 
-def test_a_service_report_from_its_container_is_recorded() -> None:
+@pytest.mark.parametrize("service", layout.SERVICES)
+def test_a_service_report_from_its_container_is_recorded(service: str) -> None:
     resolver = Resolver()
-    resolver.addresses["intake"] = {"127.0.0.1"}
+    resolver.addresses[service] = {"127.0.0.1"}
     listener = Listener(resolver)
     try:
-        assert post(listener.url, json.dumps(SERVICE_REPORT).encode()) == 204
-        assert listener.book.service("intake").report == SERVICE_REPORT
+        assert post(listener.url, json.dumps(service_report(service)).encode()) == 204
+        assert listener.book.service(service).report == service_report(service)
         assert listener.book.view("Meadowfold").report is None
     finally:
         listener.close()
