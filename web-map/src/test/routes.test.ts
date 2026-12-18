@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { connect, type AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import type { Documents } from "../server/documents.js";
 import { MapRenders, metaValidator, type Render } from "../server/mapexport.js";
@@ -110,6 +110,27 @@ test("only GET and HEAD are answered", async () => {
   assert.equal(head.status, 200);
   assert.equal(await head.text(), "");
 });
+
+test("a request target no URL holds is a 400, and the server stays up", async () => {
+  // fetch cannot send these targets, so they go over a plain socket.
+  for (const target of ["//", "//[", "//a:99999"]) {
+    const reply = await raw(`GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`);
+    assert.match(reply, /^HTTP\/1\.1 400 /, target);
+  }
+  assert.equal((await fetch(`${base}/build`)).status, 200);
+});
+
+function raw(request: string): Promise<string> {
+  const { port } = server.address() as AddressInfo;
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1", () => socket.end(request));
+    let reply = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => (reply += chunk));
+    socket.on("end", () => resolve(reply));
+    socket.on("error", reject);
+  });
+}
 
 test("/api/players is the live players, never stored", async () => {
   players = async () => LIVE;

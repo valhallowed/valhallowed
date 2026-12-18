@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from vhd_data.documents import IncompleteDocuments, InvalidDocuments, Reader
+from vhd_data.documents import IncompleteDocuments, InvalidDocuments, Reader, _ecma, validator
 
 
 def _contracts() -> Path:
@@ -92,3 +92,35 @@ def test_the_whole_volume_mounted_is_refused(tmp_path: Path) -> None:
     (tmp_path / "world-meadowfold-1a2b3c").mkdir()
     with pytest.raises(InvalidDocuments, match="other children's directories"):
         Reader("intake", tmp_path, CONTRACTS).read()
+
+
+def test_a_pattern_s_end_is_the_end_of_the_string_not_a_final_newline() -> None:
+    """JSON Schema's $ is ECMA-262's: the end of the string. Python's would also take "...\\n"."""
+    events = validator(CONTRACTS / "intake.events.schema.json", "event")
+    join = {"kind": "player.join", "at": "2026-11-03T18:04:58Z", "player": {"id": "Steam_1", "name": "Asa"}}
+    assert events.is_valid(join)
+    assert not events.is_valid({**join, "player": {"id": "Steam_1\n", "name": "Asa"}})
+    assert not events.is_valid({**join, "player": {"id": "Steam_1", "name": "Asa\n"}})
+
+
+def test_a_dollar_inside_a_pattern_is_the_end_of_the_string_too() -> None:
+    """The web map's path pattern has a $ in each segment, as well as at its end."""
+    worlds = validator(CONTRACTS / "web-map.generation.schema.json", "world")
+    assert worlds.is_valid({"name": "Meadowfold", "map_export": "/srv/map"})
+    assert not worlds.is_valid({"name": "Meadowfold", "map_export": "/srv/map\n"})
+
+
+@pytest.mark.parametrize(
+    ("pattern", "python"),
+    [
+        ("^a(?:/|$)[$]\\$x$", "^a(?:/|\\Z)[$]\\$x\\Z"),
+        ("^[]$]$", "^[]$]\\Z"),
+        ("^[^]$]$", "^[^]$]\\Z"),
+        ("^[^]x$]$", "^[^]x$]\\Z"),
+        ("[$", "[$"),
+        ("[^", "[^"),
+        ("[<>]", "[<>]"),
+    ],
+)
+def test_a_pattern_s_dollar_outside_a_class_and_unescaped_is_the_end_of_the_string(pattern: str, python: str) -> None:
+    assert _ecma(pattern) == python

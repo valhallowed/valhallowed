@@ -19,7 +19,7 @@ from typing import Any, Protocol
 
 from jsonschema import Draft202012Validator
 
-from vhd_data.documents import problem, validator
+from vhd_data.documents import Validator, problem, validator
 
 ISSUE_SCHEMA = "broker.issue.schema.json"
 OUTCOME_SCHEMA = "broker.outcome.schema.json"
@@ -319,9 +319,10 @@ def _text(value: object) -> str | None:
 
 
 def _detail(text: str) -> str:
-    """A detail as B3 takes one: printable, cut to its length."""
-    line = " ".join("".join(c if c.isprintable() else " " for c in text).split())
+    """A detail as B3 takes one: printable, no angle brackets, cut to its length. A validator's
+    message can quote the contract's own pattern, which names them."""
+    line = " ".join("".join(c if c.isprintable() and c not in "<>" else " " for c in text).split())
     return (line or "malformed")[:DETAIL_MAX]
 
 
-_PLAYER_ID = Draft202012Validator({"type": "string", "pattern": "^Steam_[0-9]{17}$"})
+_PLAYER_ID = Validator({"type": "string", "pattern": "^Steam_[0-9]{17}$"})

@@ -10,7 +10,7 @@ from typing import Any
 import psycopg
 import pytest
 
-from vhd_data.broker import Broker, Fault, server
+from vhd_data.broker import Broker, Fault, Ledger, Unavailable, server
 from vhd_data.documents import Reader
 from vhd_data.test_documents import CONTRACTS, DATABASE, PASSWORD, STATUS_URL, write
 from vhd_data.test_rules import Memory
@@ -318,3 +318,27 @@ def test_a_request_the_database_refuses_is_a_500_that_leaves_the_broker_running(
     assert status == 500
     assert answer == {"error": "the broker failed to keep the request"}
     assert held.state.get() == ("running", None)
+
+
+class TimedOut:
+    """A connection whose statement ran past its timeout, which records whether it was closed."""
+
+    closed = False
+
+    def __init__(self) -> None:
+        self.close_called = False
+
+    def execute(self, statement: bytes, args: object) -> Any:
+        raise psycopg.errors.QueryCanceled("canceling statement due to statement timeout")
+
+    def close(self) -> None:
+        self.close_called = True
+
+
+def test_a_connection_lost_to_a_timeout_is_closed_not_only_dropped() -> None:
+    connections = [TimedOut(), TimedOut()]
+    given = iter(connections)
+    ledger = Ledger(lambda: next(given))  # type: ignore[arg-type]
+    with pytest.raises(Unavailable):
+        ledger.expire(datetime(2026, 12, 1, tzinfo=UTC))
+    assert connections[0].close_called

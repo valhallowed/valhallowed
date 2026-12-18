@@ -4,13 +4,15 @@ The game runtime's generation module does the same for a world; the two ship in 
 images, so each carries its own.
 """
 
+import functools
 import json
-from collections.abc import Mapping
+import re
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from jsonschema import Draft202012Validator, ValidationError
+from jsonschema import Draft202012Validator, ValidationError, validators
 from referencing import Registry, Resource
 from referencing.jsonschema import DRAFT202012
 
@@ -19,6 +21,50 @@ SECRETS_FILE = "secrets.json"
 
 # jsonschema's own type for a schema document.
 _Schema = bool | Mapping[str, Any]
+
+
+def _pattern(checker: Any, pattern: str, instance: object, schema: object) -> Iterator[ValidationError]:
+    """JSON Schema's pattern, with $ meaning the end of the string, as ECMA-262 has it: Python's
+    $ also matches before a final newline, which would let "name\\n" through."""
+    if isinstance(instance, str) and not re.search(_ecma(pattern), instance):
+        yield ValidationError(f"{instance!r} does not match {pattern!r}")
+
+
+@functools.cache
+def _ecma(pattern: str) -> str:
+    """The pattern with each $ outside a class and not escaped written as Python's \\Z."""
+    out: list[str] = []
+    in_class = False
+    at = 0
+    while at < len(pattern):
+        char = pattern[at]
+        if char == "\\":
+            out.append(pattern[at : at + 2])
+            at += 2
+            continue
+        if in_class:
+            in_class = char != "]"
+        elif char == "[":
+            in_class = True
+            # A ] first in a class, after any ^, is one of its characters, not its end, as Python
+            # reads it; ECMA-262 reads [] as empty and [^] as any character, which no contract uses.
+            for literal in "^]":
+                if pattern[at + 1 : at + 2] == literal:
+                    out.append(char)
+                    at += 1
+                    char = literal
+            out.append(char)
+            at += 1
+            continue
+        elif char == "$":
+            char = r"\Z"
+        out.append(char)
+        at += 1
+    return "".join(out)
+
+
+# The contracts' validator: draft 2020-12, with the pattern above.
+Validator = cast(type[Draft202012Validator], validators.extend(Draft202012Validator, {"pattern": _pattern}))
 
 
 class InvalidDocuments(Exception):
@@ -91,10 +137,10 @@ def validator(schema_path: Path, definition: str | None = None) -> Draft202012Va
     contracts and to schema/ by relative path."""
     uri = schema_path.resolve().as_uri()
     if definition is not None:
-        return Draft202012Validator({"$ref": f"{uri}#/$defs/{definition}"}, registry=_registry(schema_path.parent))
+        return Validator({"$ref": f"{uri}#/$defs/{definition}"}, registry=_registry(schema_path.parent))
     schema = json.loads(schema_path.read_text())
     schema["$id"] = uri
-    return Draft202012Validator(schema, registry=_registry(schema_path.parent))
+    return Validator(schema, registry=_registry(schema_path.parent))
 
 
 def _registry(contracts: Path) -> Registry[_Schema]:

@@ -428,10 +428,11 @@ namespace Valhallowed.Plugin
                 }
                 _statusFailing = false;
             }
-            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+            catch (Exception error)
             {
-                // An observation fails soft: the world keeps running, and the
-                // failure is logged once, not on every interval.
+                // An observation fails soft: the world keeps running, the map
+                // export after it still runs, and the failure is logged once,
+                // not on every interval.
                 if (!_statusFailing)
                 {
                     Logger.LogWarning($"cannot write the world status to {path}: {error.Message}");

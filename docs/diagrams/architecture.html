@@ -161,7 +161,7 @@
           <tr data-k="b7"><td>B7</td><td>Assistant → LLM provider</td><td>Provider adapter, timeout, budget</td><td>Assistant reports itself unavailable</td></tr>
           <tr data-k="b8"><td>B8</td><td>Chat relay ↔ chat service</td><td>Adapter; inbound authors allow-listed</td><td>Relay off; game unaffected</td></tr>
           <tr data-k="b9"><td>B9</td><td>Web map ↔ Steam</td><td>OpenID; server-side sessions</td><td>Web map stays public and read-only</td></tr>
-          <tr data-k="b10"><td>B10</td><td>Players → game runtime</td><td>Game protocol; chat commands parsed and rate-limited</td><td>Command refused and audited</td></tr>
+          <tr data-k="b10"><td>B10</td><td>Players → game runtime</td><td>Game protocol; chat commands parsed by the plugin, issued through the broker, which holds each player to their rate</td><td>Command refused and audited</td></tr>
           <tr data-k="b11"><td>B11</td><td>Players → web map</td><td>Web map API schemas (live players; worlds and their render geometry); identity from the session</td><td>Request rejected; live players answer 503 while the database cannot be read, the worlds and renders are still served</td></tr>
           <tr data-k="b12"><td>B12</td><td>Supervisor ↔ plugin</td><td>Plugin config schema, world status schema</td><td>The report counts as absent; world truth decides</td></tr>
           <tr data-k="b13"><td>B13</td><td>Game runtime image → vhd, and into the backups</td><td>Backup record schema, import and export result schema</td><td>Output that breaks it, or none, counts as refused; an import cut short after it named its backup may have kept it</td></tr>
@@ -259,7 +259,7 @@
     ]),
     b10: B('B10 · Players → game runtime', [
       ['Crosses', 'game traffic and chat lines'],
-      ['Contract', 'the game protocol (not ours); chat commands parsed and rate-limited by the plugin, then issued through the broker'],
+      ['Contract', 'the game protocol (not ours); chat commands parsed by the plugin, then issued through the broker, which holds each player to their rate'],
       ['On failure', 'the command is refused and audited'],
     ]),
     b11: B('B11 · Players → web map', [

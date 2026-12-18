@@ -123,7 +123,7 @@
       <table>
         <thead><tr><th>Endpoint</th><th>Default port</th><th>LAN</th><th>Public, direct</th><th>Public with TLS</th><th>Game only</th><th>Set by</th></tr></thead>
         <tbody>
-          <tr><td>Game, per world</td><td class="num">udp 2456–2458 for one world; with several, each world sets its port</td><td>all interfaces</td><td>all, public</td><td>all, public</td><td>all interfaces</td><td><code>world.&lt;name&gt;.port</code>; reconcile rejects overlapping ranges, the host check flags a port already in use</td></tr>
+          <tr><td>Game, per world</td><td class="num">udp 2456–2458 for one world; with several, each world sets its port</td><td>all interfaces</td><td>all, public</td><td>all, public</td><td>all interfaces</td><td><code>world.&lt;name&gt;.port</code>; reconcile rejects overlapping ranges, and <code>vhd apply</code> fails on a port the host already holds</td></tr>
           <tr><td>Web map</td><td class="num">tcp 8456</td><td>all interfaces, HTTP</td><td>all, public, HTTP</td><td>127.0.0.1, behind TLS on 443</td><td>off</td><td><code>web_map.port</code>, <code>web_map.listen</code>, <code>web_map.public_url</code></td></tr>
           <tr><td>Admin console (once its authentication is settled, O14)</td><td class="num">tcp 9456</td><td>127.0.0.1</td><td>127.0.0.1</td><td>127.0.0.1</td><td>127.0.0.1</td><td><code>admin_console.listen</code></td></tr>
           <tr><td>TUI and CLI</td><td class="num">none</td><td colspan="4">The CLI in a one-shot container from the control plane’s image, through the control plane’s socket, which no network reaches</td><td>n/a</td></tr>
@@ -132,6 +132,7 @@
         </tbody>
       </table>
     </div>
+    <p class="note">Of these settings, <code>world.&lt;name&gt;.port</code> and <code>web_map.port</code> are in schema v1. <code>web_map.listen</code>, <code>web_map.public_url</code>, <code>admin_console.listen</code> and <code>database.url</code> are the names the exposure profiles (O12), the admin console (O14) and a bring-your-own database take; schema v1 has none of them.</p>
   </section>
 
   <section id="outbound" aria-labelledby="outbound-h">

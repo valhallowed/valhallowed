@@ -413,7 +413,7 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   at its next pass, and a world with no container gets it in its first
   generation. A world that has never started loads an imported save at its first
   start, so no empty world is made first, and a world with no save whose restore
-  did not end done, or whose newest restore's record cannot be read, is held
+  did not end done, or whose newest restore record cannot be read, is held
   rather than started empty, across restarts, until another restore is asked for
   or its data volume is removed, which also removes its installed server, so its
   next start downloads it again. An export, `vhd export <world> [<backup>]`,
@@ -425,10 +425,8 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   among them, from the backups folder the world's container mounted, or the one
   the manifest names before `vhd apply` has created any; a world with no backups
   folder there is refused before anything runs. A restore, an import's among
-  them, is handed to its world's runtime at once, even while another change to
-  the world waits, and the runtime holds it until the world has no players, like
-  a game-server restart, unless the server manager confirms it (Restart gating
-  is shared). `vhd apply` counts one its runtime has not
+  them, waits for an empty world as "Restart gating is shared" says, unless the
+  server manager confirms it. `vhd apply` counts one its runtime has not
   acted on as a restart, so an apply while it waits for an empty world asks for
   `--disconnect-players`, which confirms it.
 - **Updates.** Every start updates the dedicated server, under either update
@@ -551,9 +549,10 @@ markers and journal entries are records, never commands.
   not run a backlog when it returns.
 - **Issuers ask; the broker decides.** An issuer asks for a command and the
   broker creates it or refuses it. A player's chat command is issued by the
-  plugin for that player (B10), which parses it and holds each player to a
-  rate. The web map's chat sends (B6), the chat relay (B8) and operator actions
-  issue through the broker as they are built. A world has one budget of
+  plugin for that player (B10), which parses it; the broker holds each player
+  to their rate, so a refusal for it is audited. The web map's chat sends (B6),
+  the chat relay (B8) and operator actions issue through the broker too. A
+  world has one budget of
   commands per minute, which every issuer shares, so no issuer can flood a
   world. The reply to a player's own command, a banner or a whisper, is part of
   that command, so a player is answered by the plugin that ran or refused it.
@@ -619,7 +618,7 @@ markers and journal entries are records, never commands.
   `player_per_minute`, `expire_after`, and a switch per verb in
   `[commands.verbs]`. Switched on, the cosmetic verbs run;
   each verb of a higher tier has a switch of its own, also off by default. The
-  first release's verb moves a player: a player's `!t <x> <z>` teleports them
+  teleport is an unguarded verb: a player's `!t <x> <z>` teleports them
   to those coordinates, with the banner and whisper replies it needs. Markers,
   `!t <marker>` and the journal are records (B6), and come with sign-in.
 - **The database applies the schema.** At each start, and again on a
@@ -665,7 +664,7 @@ boundary, and every boundary follows one standard. Each contract lives in
 | B7 | Assistant → LLM provider | World digest and question; answer | Provider adapter with timeout and budget | The assistant reports itself unavailable |
 | B8 | Chat relay ↔ chat service | Events out; commands in | Adapter; inbound authors allow-listed; commands go through the broker | The relay switches off; the game is unaffected |
 | B9 | Web map ↔ Steam | Sign-in | OpenID; server-side sessions | The web map stays public and read-only |
-| B10 | Players → game runtime | Game traffic and chat lines | Game protocol (not ours); chat commands parsed and rate-limited by the plugin, which owns their syntax, and issued through the broker (B3) | The command is refused and audited, and the player is answered |
+| B10 | Players → game runtime | Game traffic and chat lines | Game protocol (not ours); chat commands parsed by the plugin, which owns their syntax, and issued through the broker (B3), which holds each player to their rate | The command is refused and audited, and the player is answered |
 | B11 | Players → web map | Web requests | Web map API schemas (live players; worlds and their render geometry); identity from the session only | The request is rejected; while the web map cannot read the database, the live players answer 503, and the worlds and their renders are still served |
 | B12 | Supervisor ↔ plugin | The plugin's generated config; the world status file back | Plugin config schema, world status schema | The report counts as absent, and world truth decides what that means for the world |
 | B13 | Game runtime image → `vhd`, and into the backups | An import's backup, and an import's or an export's result, from the one-off container `vhd` runs it in | Backup record schema, import and export result schema | Output that breaks it, or none, counts as refused; an import cut short after naming its backup may have kept it, and the world's backups then list it |

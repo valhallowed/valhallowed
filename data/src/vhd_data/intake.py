@@ -10,28 +10,30 @@ and dropped, and the plugin never waits for a retry.
 
 | Batch | Answer |
 |---|---|
-| valid | 202 {accepted, dropped}; an event that breaks its kind is dropped and counted |
+| valid | 202 {accepted, dropped}; an event that breaks its kind, or that no datetime or UTF-8 |
+| | holds, is dropped and counted |
 | malformed envelope | 400 |
 | not from a world's container | 403 |
 | its session already belongs to another world | 409 |
 | the database unavailable | 503 |
 """
 
+import contextlib
 import json
 import logging
-import socket
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
 
 import psycopg
 
+from vhd_data import web
 from vhd_data.documents import Documents, IncompleteDocuments, InvalidDocuments, Reader, problem, validator
 from vhd_data.status import Reporter, ServiceStatus, State
 
@@ -40,22 +42,12 @@ PORT = 9458
 EVENTS_SCHEMA = "intake.events.schema.json"
 # 500 events, the contract's most, at a few hundred bytes each.
 MAX_BODY = 512 * 1024
-TIMEOUT_S = 5
-# Batches handled at once. A world sends one every few seconds; more than this at once is
-# turned away rather than given a thread each.
-MAX_HANDLERS = 16
 POLL_S = 1.0
 # Waits between attempts to reach the database, doubling to the most.
 RETRY_FIRST_S = 1.0
 RETRY_MAX_S = 30.0
 
-Resolve = Callable[[str], set[str]]
-
 _log = logging.getLogger(__name__)
-
-
-def _resolve(name: str) -> set[str]:
-    return {str(info[4][0]) for info in socket.getaddrinfo(name, None, proto=socket.IPPROTO_TCP)}
 
 
 class Unavailable(Exception):
@@ -96,6 +88,9 @@ class Telemetry:
                     self._write(connection, world, session, events)
             except psycopg.Error as error:
                 if connection.closed or isinstance(error, psycopg.OperationalError):
+                    # Closed, not just dropped: one that only failed may still be open.
+                    with contextlib.suppress(psycopg.Error):
+                        connection.close()
                     self._connection = None
                 raise Unavailable(str(error)) from error
 
@@ -146,6 +141,17 @@ class Telemetry:
                 )
 
 
+def _storable(event: Mapping[str, Any]) -> bool:
+    """Whether the database can take an event its kind allows: B2's time pattern takes a month
+    13, and its text a lone surrogate, which no datetime or UTF-8 holds."""
+    try:
+        _time(event["at"])
+        json.dumps(event, ensure_ascii=False).encode()
+    except ValueError:  # UnicodeEncodeError among them
+        return False
+    return True
+
+
 def _time(text: str) -> datetime:
     """A contract time, which always ends in Z, as an aware datetime."""
     return datetime.fromisoformat(text).astimezone(UTC)
@@ -160,7 +166,7 @@ class Intake:
     reader: Reader
     contracts: Path
     telemetry: Callable[[Documents], Telemetry] = _telemetry
-    resolve: Resolve = _resolve
+    resolve: web.Resolve = web.resolve
     reporter: Reporter = field(default_factory=Reporter)
     now: Callable[[], float] = time.monotonic
     state: State = field(default_factory=State, init=False)
@@ -172,6 +178,7 @@ class Intake:
     # When intake next tries to reach the database while it cannot, and how long it waits then.
     _retry_at: float = field(default=0.0, init=False)
     _wait: float = field(default=RETRY_FIRST_S, init=False)
+    _refused: str | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         # The envelope whole, then each event on its own, so one bad event drops only itself.
@@ -230,10 +237,10 @@ class Intake:
         if found is not None:
             return HTTPStatus.BAD_REQUEST, {"error": found}
         batch = cast(dict[str, Any], document)
-        world = self._world_of(sender, documents.generation["worlds"])
+        world = web.world_of(sender, documents.generation["worlds"], self.resolve)
         if world is None:
             return HTTPStatus.FORBIDDEN, {"error": "intake takes telemetry only from a world's own container"}
-        events = [e for e in batch["events"] if problem(self._event, e) is None]
+        events = [e for e in batch["events"] if problem(self._event, e) is None and _storable(e)]
         dropped = len(batch["events"]) - len(events)
         try:
             telemetry.take(world, batch["session"], events)
@@ -249,17 +256,6 @@ class Intake:
         self._count(len(events), dropped)
         return HTTPStatus.ACCEPTED, {"accepted": len(events), "dropped": dropped}
 
-    def _world_of(self, sender: str, worlds: Mapping[str, str]) -> str | None:
-        """The world whose container has the sender's address. A world the generation no longer
-        runs, or a name Docker's DNS does not know, matches nothing."""
-        for service, world in sorted(worlds.items()):
-            try:
-                if sender in self.resolve(service):
-                    return world
-            except OSError:
-                continue
-        return None
-
     def _count(self, accepted: int, dropped: int) -> None:
         with self._counts_lock:
             self._counts["accepted"] += accepted
@@ -272,13 +268,17 @@ class Intake:
         except IncompleteDocuments:
             return
         except InvalidDocuments as error:
-            _log.error("refused this generation: %s", error)
+            # Logged once, until the reason changes: the reader reads a refused generation each pass.
+            if str(error) != self._refused:
+                _log.error("refused this generation: %s", error)
+            self._refused = str(error)
             return
+        self._refused = None
         if documents is None or documents == self._documents:
             return
         before = self._documents
         self._documents = documents
-        if before is None or _sign_in(before) != _sign_in(documents):
+        if before is None or web.sign_in(before) != web.sign_in(documents):
             if self._telemetry is not None:
                 self._telemetry.reset()
             self._telemetry = self.telemetry(documents)
@@ -300,11 +300,6 @@ class Intake:
         self.reporter.send(documents.generation["status_url"], status)
 
 
-def _sign_in(documents: Documents) -> tuple[object, object]:
-    """What intake signs in to the database with."""
-    return documents.generation["database"], documents.secrets["password"]
-
-
 def _connect(documents: Documents) -> psycopg.Connection[Any]:
     database = documents.generation["database"]
     return psycopg.connect(
@@ -318,67 +313,8 @@ def _connect(documents: Documents) -> psycopg.Connection[Any]:
     )
 
 
-class _Server(ThreadingHTTPServer):
-    daemon_threads = True
-
-    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler]) -> None:
-        super().__init__(address, handler)
-        self._slots = threading.BoundedSemaphore(MAX_HANDLERS)
-
-    # Any: typeshed's request type is private to socketserver.
-    def process_request(self, request: Any, client_address: Any) -> None:
-        if not self._slots.acquire(blocking=False):
-            # Turned away: the plugin drops the batch and counts it.
-            self.shutdown_request(request)
-            return
-        try:
-            super().process_request(request, client_address)
-        except BaseException:
-            self._slots.release()
-            raise
-
-    def process_request_thread(self, request: Any, client_address: Any) -> None:
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            self._slots.release()
-
-    def handle_error(self, request: Any, client_address: Any) -> None:
-        # A sender that hangs up or runs out of time is routine.
-        _log.debug("a batch from %s ended early", client_address)
-
-
 def server(intake: Intake, address: tuple[str, int]) -> ThreadingHTTPServer:
-    class Handler(BaseHTTPRequestHandler):
-        timeout = TIMEOUT_S
-
-        def setup(self) -> None:
-            super().setup()
-            # The socket's timeout bounds each read; this bounds the whole request.
-            self._deadline = threading.Timer(TIMEOUT_S, self._expire)
-            self._deadline.start()
-
-        def finish(self) -> None:
-            self._deadline.cancel()
-            super().finish()
-
-        def _expire(self) -> None:
-            try:
-                self.connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
-
-        def log_message(self, format: str, *args: object) -> None:
-            _log.debug(format, *args)
-
-        def reply(self, code: HTTPStatus, document: dict[str, object]) -> None:
-            body = json.dumps(document).encode()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
+    class Handler(web.Handler):
         def do_POST(self) -> None:
             if self.path != "/events":
                 self.reply(HTTPStatus.NOT_FOUND, {"error": "intake takes POST /events"})
@@ -401,4 +337,4 @@ def server(intake: Intake, address: tuple[str, int]) -> ThreadingHTTPServer:
                 return
             self.reply(*intake.take(self.client_address[0], document))
 
-    return _Server(address, Handler)
+    return web.Server(address, Handler, _log)

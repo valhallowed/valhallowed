@@ -220,6 +220,26 @@ test("after a failed write the file is left alone a while, and the lines it miss
   assert.equal(warned.length, 1);
 });
 
+test("the lines queued during a failed write are dropped and counted, not tried at once", async () => {
+  const disk = memory();
+  disk.failWrites = 1;
+  let now = 0;
+  const log = new FileLog("child.log", "vhd-web-map", () => undefined, disk, 1 << 20, 10_000, () => now);
+
+  log.write("lost");
+  log.write("queued while the first batch fails");
+  await log.flush();
+  assert.equal(disk.text.get("child.log") ?? "", "");
+  now = Math.max(RETRY_MS, DROP_REPORT_MS);
+  log.write("written");
+  await log.close();
+
+  const lines = (disk.text.get("child.log") ?? "").trimEnd().split("\n");
+  assert.equal(lines.length, 2);
+  assert.match(lines[0] ?? "", / written$/);
+  assert.match(lines[1] ?? "", / 2 log lines dropped$/);
+});
+
 test("a close counts the lines dropped since the last count, and takes no line after it", async () => {
   const disk = memory();
   const log = new FileLog("child.log", "vhd-web-map", () => undefined, disk, 1 << 20, 1, () => 0);

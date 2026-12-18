@@ -32,6 +32,9 @@ the install's backups: taken by its game runtime from the world's newest save
 while the world runs, or by an import from a save the server manager put in the
 install folder. A restore replaces a world's save from one.
 
+**Backup record** — The `backup.json` beside a backup's files, naming its
+world, its save and each file, held to its contract (`game-runtime.backup`).
+
 **Board** — The `valhallowed` GitHub project, where delivery progress lives:
 one issue per slice or other piece of planned work, each in a column from
 Backlog to Done.
@@ -131,7 +134,7 @@ document).
 **Hold** — A game runtime whose game is not running, without a Docker socket
 (G13): after the world failed world truth; while its files are replaced at a
 start, before the game launches; or, for a world with no save whose restore did
-not end done, or whose newest restore's record cannot be read, until another
+not end done, or whose newest restore record cannot be read, until another
 restore is asked for, so no empty world is made in its place.
 
 **Host check** — The control plane's comparison of what the manifest asks for
@@ -161,9 +164,9 @@ by Compose as one project.
 **Intake** — The data-layer service that receives telemetry from the plugin
 (B2) and persists it.
 
-**Issuer** — Whatever asks the broker for a command: the plugin, for a
-player's chat command; later the web map's chat, the chat relay and operator
-actions. An issuer asks; only the broker creates the command.
+**Issuer** — Whatever asks the broker for a command: the plugin for a
+player's chat command, the web map's chat, the chat relay or an operator
+action. An issuer asks; only the broker creates the command.
 
 **Lane** — One of three isolated ways VHD runs on a host. Build makes
 artifacts, dev is a full install with a throwaway world, and consumer runs
@@ -221,9 +224,9 @@ or `refused`, with why. The broker audits it.
 **Pending change** — A validated change waiting until it can apply: a
 game-server restart, a restore or an import while players are online, or a
 change to the containers, such as a port or a resource limit, that waits for
-`vhd apply`. A restore, an import's among them, is handed to its world's
-runtime at once, even while another change to that world waits, and the runtime
-holds it until the world is empty; the rest wait in the control plane.
+`vhd apply`. A restore, an import's among them, is the one handed at once to
+its world's runtime, which holds it until the world is empty (docs/architecture.md,
+"Restart gating is shared"); the rest wait in the control plane.
 
 **Player** — A person playing in a world. Players use the game and the web map;
 they never touch the control plane.
@@ -246,12 +249,8 @@ world generator samples them.
 defaults into a new generation.
 
 **Record** — Player-authored data such as a map marker or a journal entry.
-Stored by the data layer; never becomes a command. Two other meanings are files
-the game runtime's image writes: a backup's record, the `backup.json` beside a
-backup's files, naming its world, its save and each file, held to its contract
-(`game-runtime.backup`); and a restore's record, the `restore.json` and
-`restore-done.json` in a world's data volume, saying what a restore is doing
-and how it ended.
+Stored by the data layer; never becomes a command. A backup record and a
+restore record are files, with entries of their own.
 
 **Registry** — The public image store VHD publishes to: GHCR (G10). The line
 between building VHD and running it.
@@ -270,6 +269,9 @@ host check compares them with what the host has.
 backups, through a hold, once the save it replaces is backed up. That save is
 kept aside until world truth passes the restored one, even when it cannot be
 backed up; a restored save that loads empty is swapped back.
+
+**Restore record** — The `restore.json` and `restore-done.json` in a world's
+data volume, saying what a restore is doing and how it ended.
 
 **Retro** — The review a pull request passes before it is marked ready, and
 the fixes it calls for. AGENTS.md § Delivering says what it covers.
@@ -291,7 +293,7 @@ format, change cost and what applies it.
 plane. Not a player.
 
 **Service** — One part of the data layer, run as its own child (G14): intake,
-the database, the web map and the broker, later the chat relay. A system
+the database, the web map, the broker and the chat relay. A system
 outside VHD, such as a chat service or your own database, is an outside service.
 
 **Session** — One load of a world. The plugin names it at each load, and
