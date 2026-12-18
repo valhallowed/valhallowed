@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from vhd_control import hostcheck, manifest
+from vhd_control import hostcheck, layout, logs, manifest
 from vhd_control.manifest import InvalidSettings, Settings
 from vhd_control.reconcile import Child, Generation, Restore, reconcile
 from vhd_control.schemas import Schemas
@@ -69,6 +69,9 @@ class Daemon:
     book: StatusBook
     # What the host has, read each time status is asked.
     host: Callable[[], hostcheck.Reading] = hostcheck.read
+    # Every child's log folder, read-only, and the control plane's own log (docs/architecture.md, Logs).
+    logs_root: Path = layout.INSTALL_LOGS
+    control_log: Path = layout.CONTROL_LOG_FILE
     _settings: Settings | None = field(default=None, init=False)
     _stamp: tuple[int | None, ...] | None = field(default=None, init=False)
     # Why the newest files were refused, and why the settings they hold were.
@@ -125,6 +128,29 @@ class Daemon:
             raise ActionRefused(503, "the install's state is busy, as while vhd apply runs; try again") from None
         _log.info("restore %s of %s's backup %s asked for", restore.id, world, backup)
         return restore
+
+    def logs(self, request: dict[str, Any]) -> list[str]:
+        """An operator action, validated here (G6) against the install: the newest lines of the log
+        a request meeting contracts/control.logs.schema.json names. It takes no lock, as status
+        does. Raises ActionRefused for a world or a service the install does not run."""
+        count: int = request["lines"]
+        if request.get("control_plane"):
+            return logs.newest(self.control_log, count)
+        state = self.store.load()
+        if state.generation is None:
+            raise ActionRefused(503, "the install has no generation yet; run vhd apply")
+        if "service" in request:
+            name: str = request["service"]
+            if name not in state.generation.services:
+                raise ActionRefused(404, f"the install runs no service {name}")
+            return logs.newest(self.logs_root / name / logs.LOG_FILE, count)
+        world: str = request["world"]
+        # A world the manifest dropped keeps its log until vhd apply removes its container.
+        running = {handed.child.world: cid for cid, handed in state.handed.items()}
+        running.update({child.world: cid for cid, child in state.generation.children.items()})
+        if world not in running:
+            raise ActionRefused(404, f"the install runs no world {world}")
+        return logs.newest(self.logs_root / running[world] / logs.LOG_FILE, count)
 
     def worlds(self) -> frozenset[str]:
         """The worlds that may report status: the newest generation's, and any the manifest
