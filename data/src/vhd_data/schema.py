@@ -68,6 +68,9 @@ def apply(connection: psycopg.Connection[TupleRow], database: str, passwords: Ma
             connection.execute(text.encode())
             connection.execute("INSERT INTO schema_migration (version) VALUES (%s)", (number,))
         connection.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(database)))
+        # PostgreSQL logs a failed statement whole, by default, and a role's statement carries its
+        # password: in this transaction, it logs no statement at all.
+        connection.execute("SET LOCAL log_min_error_statement = panic")
         for role, password in sorted(passwords.items()):
             exists = connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
             verb = "ALTER" if exists else "CREATE"

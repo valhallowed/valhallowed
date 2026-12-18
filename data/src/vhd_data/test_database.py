@@ -488,3 +488,15 @@ def test_postgresqls_own_output_reaches_the_services_log(running: Running, caplo
 
     assert logged(caplog, 'password authentication failed for user "intake"')
 
+
+def test_a_failed_role_statement_logs_no_password(running: Running, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level("INFO", logger="vhd_data.database")
+    secret = "Qv7Rn2Lx9Tk4Wb6Hc1Yd8Fj3Gm5Sp0Za"
+    # A name PostgreSQL reserves: its CREATE ROLE fails, and carries the password.
+    with running.owner() as connection, pytest.raises(psycopg.Error, match="reserved"):
+        schema.apply(connection, "vhd", {"pg_vhd_check": secret})
+
+    assert logged(caplog, "reserved")
+    # PostgreSQL writes a failed statement right after its error; it has had its moment.
+    threading.Event().wait(0.5)
+    assert not any(secret in message for message in caplog.messages)
