@@ -241,7 +241,11 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   game server's own output, read a line at a time off the supervisor's loop
   and cut at 4096 bytes. The supervisor removes the world's password from the
   output as it is given on the game server's command line; an escaped or
-  quoted form of it is not known to appear there. The control plane writes its
+  quoted form of it is not known to appear there. The database's log carries
+  PostgreSQL's own output the same way, and a reader that can log no more
+  still reads it, so PostgreSQL never blocks on it. While the database applies
+  the roles, whose statements carry their passwords, PostgreSQL logs no failed
+  statement and keeps no query to log should a backend crash. The control plane writes its
   own log the same way, to `control-plane.log` in its own volume, which it can
   write, so it reads that file directly and serves it alike. The data layer's
   services write theirs once their folders are made.
