@@ -232,19 +232,20 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   the file 2 seconds to take what is queued, and the rest is lost. One that
   cannot write it warns once to Docker, keeps
   running and keeps logging there. `vhd apply` creates the volume and makes
-  each world's folder, as the runtime's own user, before the world first
-  mounts it, as it makes a world's map export directory, in one one-off
-  container of the game runtime's image that runs on every `vhd apply`, so the
-  volume's first mount is that image's `/logs`. Files are readable by every
-  user, since the control plane runs as the install folder's owner, not as a
-  child's user. A game runtime's log is its supervisor's, which carries the
+  each child's folder, every world's and every data-layer service's, as the
+  runtime's own user, before the child first mounts it, as it makes a world's
+  map export directory, in one one-off container of the game runtime's image
+  that runs on every `vhd apply`, so the volume's first mount is that image's
+  `/logs`. The data layer's images run as the game runtime's user id, so each
+  service writes the folder made for it. Files are readable by every user,
+  since the control plane runs as the install folder's owner, not as a child's
+  user. A game runtime's log is its supervisor's, which carries the
   game server's own output, read a line at a time off the supervisor's loop
   and cut at 4096 bytes. The supervisor removes the world's password from the
   output as it is given on the game server's command line; an escaped or
   quoted form of it is not known to appear there. The control plane writes its
   own log the same way, to `control-plane.log` in its own volume, which it can
-  write, so it reads that file directly and serves it alike. The data layer's
-  services write theirs once their folders are made.
+  write, so it reads that file directly and serves it alike.
 - **Failure domain.** Needed to start or change an install, not to keep it
   running. If it stops at steady state, children keep running on the last good
   generation.

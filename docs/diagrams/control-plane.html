@@ -337,8 +337,8 @@
       { f: 'cp', t: 'ui', l: 'backups', dash: true, d: 'The world list shows each world’s newest backup and its age. A failed backup says why.' }
     ] },
     logs: { label: 'Logs', cap: 'Each child keeps a bounded log file of its own in the install’s logs volume, as well as the log Docker keeps. The control plane reads them all and writes none of theirs.', steps: [
-      { f: 'sm', t: 'cp', l: 'vhd apply', d: 'It creates the logs volume, and makes each world’s folder in it as the game runtime’s own user, in a one-off container, before the world first mounts it.' },
-      { f: 'cp', t: 'gr', l: 'mounts its own folder', d: 'Each game runtime gets its own folder of the logs volume alone, writable, so no world reaches another’s log. The control plane gets the whole volume, read-only.' },
+      { f: 'sm', t: 'cp', l: 'vhd apply', d: 'It creates the logs volume, and makes each child’s folder in it, every world’s and every data-layer service’s, as the game runtime’s own user, in a one-off container, before the child first mounts it.' },
+      { f: 'cp', t: 'gr', l: 'mounts its own folder', d: 'Each game runtime and each data-layer service gets its own folder of the logs volume alone, writable, so no child reaches another’s log. The control plane gets the whole volume, read-only.' },
       { f: 'gr', t: 'gr', l: 'game output into the log', d: 'The supervisor reads the game server’s output a line at a time, off its loop, and logs it as it logs its own lines. A line is one event, and the world’s password is never in one.' },
       { f: 'gr', t: 'gr', l: 'log to Docker and to a file', d: 'At 8 MiB a new file starts and one before it is kept, so a log never holds more than 16 MiB. A file that cannot be written leaves the world running, logging to Docker.' },
       { note: 'the control plane keeps its own log the same way, in its own volume', a: 'ui', b: 'cp', d: 'No Docker socket is needed to read a child’s log, and a child that cannot write its file costs the control plane nothing.' }
