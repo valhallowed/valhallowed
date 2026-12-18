@@ -25,6 +25,10 @@ class ServiceStatus(TypedDict):
     reason: NotRequired[str]
     accepted: NotRequired[int]
     dropped: NotRequired[int]
+    issued: NotRequired[int]
+    ran: NotRequired[int]
+    refused: NotRequired[int]
+    expired: NotRequired[int]
 
 
 Post = Callable[[str, bytes, float], None]

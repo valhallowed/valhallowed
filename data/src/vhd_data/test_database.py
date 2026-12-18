@@ -5,8 +5,10 @@ import itertools
 import json
 import socket
 import threading
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -15,11 +17,16 @@ import pytest
 from psycopg import sql
 
 from vhd_data import schema
-from vhd_data.broker import Broker
+from vhd_data.broker import Broker, Ledger
 from vhd_data.database import Database, Paths
 from vhd_data.documents import Reader
 from vhd_data.intake import ForeignSession, Telemetry, Unavailable
+from vhd_data.rules import Rules
+from vhd_data.test_commands import EACH as COMMAND_SESSIONS
+from vhd_data.test_commands import Recorded as RecordedCommands
 from vhd_data.test_documents import CONTRACTS, PASSWORD, STATUS_URL, write
+from vhd_data.test_rules import check_audit
+from vhd_data.test_rules import replay as replay_commands
 from vhd_data.test_sessions import EACH, Recorded
 
 BIN = Paths().bin
@@ -181,14 +188,88 @@ def test_intake_may_write_telemetry_and_nothing_more(running: Running) -> None:
                 connection.execute(statement)
 
 
-def test_the_broker_signs_in_as_its_own_role_and_may_touch_no_table(running: Running) -> None:
-    with psycopg.connect(
-        host="127.0.0.1", port=running.port, dbname="vhd", user="broker", password=BROKER_PASSWORD, connect_timeout=5
-    ) as connection:
-        assert connection.execute("SELECT 1").fetchone() == (1,)
-        for statement in ("SELECT * FROM position", "SELECT * FROM live_player", "CREATE TABLE intruder (id int)"):
+def broker_connection(running: Running) -> psycopg.Connection[Any]:
+    return psycopg.connect(
+        host="127.0.0.1",
+        port=running.port,
+        dbname="vhd",
+        user="broker",
+        password=BROKER_PASSWORD,
+        connect_timeout=5,
+        autocommit=True,
+    )
+
+
+def test_the_broker_keeps_its_table_reads_who_is_present_and_touches_nothing_else(running: Running) -> None:
+    with broker_connection(running) as connection:
+        assert connection.execute("SELECT count(*) FROM command").fetchone() is not None
+        assert connection.execute("SELECT count(*) FROM present_player").fetchone() is not None
+        for statement in (
+            "SELECT * FROM position",
+            "SELECT * FROM live_player",
+            "DELETE FROM command",
+            "CREATE TABLE intruder (id int)",
+        ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege), connection.transaction():
                 connection.execute(statement)
+
+
+def present(running: Running, world: str, players: list[str]) -> None:
+    """Make players present in world, as intake would from a join and a position each."""
+    with running.owner() as connection, connection.transaction():
+        world_id = connection.execute(
+            "INSERT INTO world (name) VALUES (%s) ON CONFLICT (name) DO UPDATE SET name = excluded.name RETURNING id",
+            (world,),
+        ).fetchone()[0]  # type: ignore[index]
+        session = str(uuid.uuid4())
+        connection.execute("INSERT INTO session (id, world_id) VALUES (%s, %s)", (session, world_id))
+        for player in players:
+            connection.execute(
+                "INSERT INTO player (id, seen_at) VALUES (%s, now()) ON CONFLICT (id) DO NOTHING", (player,)
+            )
+            connection.execute(
+                "INSERT INTO presence (session_id, player_id, joined, at) VALUES (%s, %s, true, now())",
+                (session, player),
+            )
+            connection.execute(
+                "INSERT INTO position (session_id, player_id, at, x, y, z) VALUES (%s, %s, now(), 0, 0, 0)",
+                (session, player),
+            )
+
+
+@COMMAND_SESSIONS
+def test_each_recorded_command_session_replays_through_the_command_table(
+    running: Running, recorded: RecordedCommands
+) -> None:
+    world = f"Replay {recorded.name}"
+    present(running, world, recorded.players)
+
+    check_audit(recorded, *replay_commands(recorded, Ledger(lambda: broker_connection(running)), world))
+
+
+def test_a_broker_restart_loses_no_command(running: Running) -> None:
+    world, player = "Restarted", "Steam_76561190000000801"
+    present(running, world, [player])
+    settings = {
+        "enabled": True,
+        "world_per_minute": 60,
+        "player_per_minute": 10,
+        "expire_after_s": 60,
+        "verbs": {"teleport": True},
+    }
+    body = {
+        "contract": 1,
+        "issuer": {"kind": "player", "player": player},
+        "verb": "teleport",
+        "player": player,
+        "args": {"x": 1, "z": 2},
+    }
+    issued_at = datetime.now(UTC).replace(microsecond=0)
+    before = Rules(Ledger(lambda: broker_connection(running)), CONTRACTS)
+    created = before.issue(world, json.dumps(body).encode(), settings, issued_at)["command"]
+
+    after = Rules(Ledger(lambda: broker_connection(running)), CONTRACTS)
+    assert after.poll(world, issued_at) == {"contract": 1, "commands": [created]}
 
 
 def test_the_broker_signs_in_with_the_password_its_secrets_carry(running: Running, tmp_path: Path) -> None:
@@ -201,7 +282,7 @@ def test_the_broker_signs_in_with_the_password_its_secrets_carry(running: Runnin
         "commands": {**commands, "verbs": {"teleport": False}},
     }
     write(tmp_path, generation, {"password": BROKER_PASSWORD})
-    held = Broker(reader=Reader("broker", tmp_path, CONTRACTS))
+    held = Broker(reader=Reader("broker", tmp_path, CONTRACTS), contracts=CONTRACTS)
     held.reporter._post = lambda url, body, timeout: None
 
     held.step(float("-inf"))
@@ -418,17 +499,21 @@ def test_the_web_map_may_write_nothing(web_map: psycopg.Connection[Any]) -> None
             web_map.execute(statement)
 
 
-def test_a_database_that_ran_only_the_first_migration_takes_the_view_at_its_next_start(running: Running) -> None:
+def test_a_database_that_ran_only_the_first_migration_takes_the_rest_at_its_next_start(running: Running) -> None:
     with running.database.connect("postgres", autocommit=True) as connection:
         connection.execute("CREATE DATABASE upgrade")
     try:
         with running.database.connect("upgrade") as connection:
             schema.apply(connection, "upgrade", {})
+            connection.execute("DROP VIEW present_player")
+            connection.execute("DROP TABLE command")
             connection.execute("DROP VIEW live_player")
             connection.execute("DELETE FROM schema_migration WHERE version > 1")
             connection.commit()
             assert schema.apply(connection, "upgrade", {}) == len(schema.migrations())
             assert connection.execute("SELECT count(*) FROM live_player").fetchone() == (0,)
+            assert connection.execute("SELECT count(*) FROM command").fetchone() == (0,)
+            assert connection.execute("SELECT count(*) FROM present_player").fetchone() == (0,)
     finally:
         with running.database.connect("postgres", autocommit=True) as connection:
             connection.execute("DROP DATABASE upgrade")

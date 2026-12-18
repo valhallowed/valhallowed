@@ -1,15 +1,19 @@
 import json
 import logging
 import threading
+import urllib.error
+import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
 
-from vhd_data.broker import Broker
+from vhd_data.broker import Broker, server
 from vhd_data.documents import Reader
 from vhd_data.test_documents import CONTRACTS, DATABASE, PASSWORD, STATUS_URL, write
+from vhd_data.test_rules import Memory
 
 COMMANDS_OFF = {
     "enabled": False,
@@ -60,6 +64,8 @@ class Setup:
         self.reports: list[dict[str, Any]] = []
         self.broker = Broker(
             reader=Reader("broker", directory, CONTRACTS),
+            contracts=CONTRACTS,
+            store=Memory(),
             connect=lambda documents: Connection(self.signed, documents.secrets["password"], self.refuse),  # type: ignore[arg-type,return-value]
             now=lambda: self.clock,
         )
@@ -88,7 +94,16 @@ def test_the_broker_reports_running_once_it_signs_in_as_its_role(setup: Setup) -
 
     assert setup.signed == [PASSWORD]
     (report,) = setup.reports
-    assert report == {"contract": 1, "generation": 1, "service": "broker", "state": "running"}
+    assert report == {
+        "contract": 1,
+        "generation": 1,
+        "service": "broker",
+        "state": "running",
+        "issued": 0,
+        "ran": 0,
+        "refused": 0,
+        "expired": 0,
+    }
 
 
 def test_a_broker_the_database_refuses_is_starting_and_tries_again_with_a_backoff(setup: Setup) -> None:
@@ -188,3 +203,60 @@ def test_a_refused_generation_is_logged_once_until_its_reason_changes(
         setup.step()
 
     assert len([r for r in caplog.records if "refused this generation" in r.message]) == 2
+
+
+def http(url: str, method: str, body: bytes | None = None) -> tuple[int, Any]:
+    request = urllib.request.Request(url, data=body, method=method)  # noqa: S310 - a test's own local server
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310
+            raw = response.read()
+            return response.status, json.loads(raw) if raw else None
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read() or b"null")
+
+
+def test_a_world_issues_polls_and_reports_over_http_and_a_stranger_is_turned_away(
+    setup: Setup, caplog: pytest.LogCaptureFixture
+) -> None:
+    player = "Steam_76561190000000901"
+    on = {**COMMANDS_OFF, "enabled": True, "verbs": {"teleport": True}}
+    broker_documents(setup.directory, commands=on)
+    store = Memory({"Meadowfold": {player}})
+    held = Broker(
+        reader=Reader("broker", setup.directory, CONTRACTS),
+        contracts=CONTRACTS,
+        store=store,
+        resolve=lambda name: {"127.0.0.1"} if name == "world-meadowfold-1a2b3c" else set(),
+        clock=lambda: datetime(2026, 12, 1, 20, 0, tzinfo=UTC),
+    )
+    held.step(float("inf"))
+    listening = server(held, ("127.0.0.1", 0))
+    threading.Thread(target=listening.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{listening.server_address[1]}"
+    try:
+        body = {
+            "contract": 1,
+            "issuer": {"kind": "player", "player": player},
+            "verb": "teleport",
+            "player": player,
+            "args": {"x": 1, "z": 2},
+        }
+        status, issued = http(f"{url}/issue", "POST", json.dumps(body).encode())
+        assert status == 200
+        key = issued["command"]["key"]
+        status, polled = http(f"{url}/commands", "GET")
+        assert (status, [c["key"] for c in polled["commands"]]) == (200, [key])
+        outcome = json.dumps({"contract": 1, "key": key, "outcome": "ran"}).encode()
+        assert http(f"{url}/outcome", "POST", outcome) == (204, None)
+        assert http(f"{url}/nothing", "GET")[0] == 404
+
+        # The same address, no longer any world's: turned away, logged, and nothing audited.
+        held.resolve = lambda name: set()
+        rows = len(store.rows)
+        with caplog.at_level(logging.WARNING, logger="vhd_data.broker"):
+            assert http(f"{url}/issue", "POST", json.dumps(body).encode())[0] == 403
+        assert len(store.rows) == rows
+        assert any("no world's container" in record.message for record in caplog.records)
+    finally:
+        listening.shutdown()
+        listening.server_close()

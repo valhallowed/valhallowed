@@ -29,10 +29,10 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGINT, service.request_stop)
         return service.run()
     if args.service == broker.SERVICE:
-        held = broker.Broker(reader=reader)
+        held = broker.Broker(reader=reader, contracts=CONTRACTS)
         signal.signal(signal.SIGTERM, held.request_stop)
         signal.signal(signal.SIGINT, held.request_stop)
-        return held.run()
+        return held.run(broker.server(held, ("", broker.PORT)))
     taker = intake.Intake(reader=reader, contracts=CONTRACTS)
     signal.signal(signal.SIGTERM, taker.request_stop)
     signal.signal(signal.SIGINT, taker.request_stop)
