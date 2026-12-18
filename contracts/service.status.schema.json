@@ -47,7 +47,7 @@
       "then": { "required": ["reason"] }
     },
     {
-      "if": { "properties": { "service": { "enum": ["database", "web-map"] } } },
+      "if": { "properties": { "service": { "enum": ["database", "web-map", "broker"] } } },
       "then": { "properties": { "accepted": false, "dropped": false } }
     }
   ]
