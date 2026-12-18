@@ -377,9 +377,8 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   `vhd import <world> <path>` runs the game runtime's import action once, in a
   one-off container of its image, to validate the save, read-only, and keep it
   as a backup of its world, which is then restored like any other, and the
-  runtime validates it again before it replaces anything. Two shorter one-offs
-  of the image come first: one says which user the image runs as, and one makes
-  the world's backups folder. The action's run is the control plane's validation
+  runtime validates it again before it replaces anything. The action's run is
+  the control plane's validation
   of the save (G6), so it runs sandboxed: as the image's own user, with no
   capability, no network, a read-only root, bounded memory and processes, the
   save mounted read-only and only the world's own backups folder writable. The
@@ -425,10 +424,8 @@ Owns ingress, reconcile, child lifecycle, operator actions and status.
   among them, from the backups folder the world's container mounted, or the one
   the manifest names before `vhd apply` has created any; a world with no backups
   folder there is refused before anything runs. A restore, an import's among
-  them, is handed to its world's runtime at once, even while another change to
-  the world waits, and the runtime holds it until the world has no players, like
-  a game-server restart, unless the server manager confirms it (Restart gating
-  is shared). `vhd apply` counts one its runtime has not
+  them, waits for an empty world as "Restart gating is shared" says, unless the
+  server manager confirms it. `vhd apply` counts one its runtime has not
   acted on as a restart, so an apply while it waits for an empty world asks for
   `--disconnect-players`, which confirms it.
 - **Updates.** Every start updates the dedicated server, under either update
