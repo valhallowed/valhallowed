@@ -44,7 +44,7 @@ RUN if [[ ! $GAME_BUILD =~ ^[0-9]+$ ]]; then \
     fi \
  && rm -rf /server /steamcmd /root/Steam /root/.steam /root/.local/share/Steam
 
-FROM busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4 AS bepinex
+FROM busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5 AS bepinex
 # scripts/check-upstream.sh reports a newer pack.
 ARG BEPINEX_PACK_VERSION=5.4.2360
 ADD --checksum=sha256:6bca77b1016acfe0ffaebb6534c84b12ae8d12e5a96abbf59ec6e4526204fc6f \
@@ -53,7 +53,7 @@ RUN mkdir /bepinex && unzip -q /tmp/bepinex.zip -d /bepinex
 
 # An LTS release; scripts/check-upstream.sh reports a newer one. A new major
 # version moves with the TargetFramework of plugin/test and of refcheck.
-FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:1c547a334138af68cb39bc40ac7cb312d805818994691ac7bd4548340947a0fa AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 ARG VHD_BUILD=dev
 WORKDIR /src
 COPY plugin/ ./
