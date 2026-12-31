@@ -12,6 +12,6 @@ jsonschema-specifications==2025.9.1
 referencing==0.37.0
 regress==2026.9.1
 requests==2.34.2
-rpds-py==2026.9.1
+rpds-py==2026.12.2
 ruamel.yaml==0.19.1
-urllib3==2.8.0
+urllib3==2.8.1
